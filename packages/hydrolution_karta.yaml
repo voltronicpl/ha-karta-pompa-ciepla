@@ -7,7 +7,7 @@
 # v1.53: Awaria pradu bierze napiecia sieci z EMS (sensor.ecobss_siec_napiecie_l1..3) i ESP v5.9 (switch.hydrolution_awaria_pradu_z_ha).
 # v1.54: encje awarii (napiecia, falownik, tania strefa), prog i opoznienie ustawiane na karcie (input_text/input_number hp_awaria_*).
 # NAPIECIE ponizej (230 V) - do szacowania mocy elektrycznej z pradu jednostki zewn.
-# WERSJA PAKIETU: 1.55 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
+# WERSJA PAKIETU: 1.56 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
 # zolte ostrzezenie, gdy w HA siedzi starszy pakiet. Po wklejeniu: PELNY restart HA.
 # =====================================================================
 

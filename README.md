@@ -374,6 +374,11 @@ Wszystko siedzi w pomocnikach `input_text.hp_awaria_napiecia`, `hp_awaria_falown
 - W czasie blokady skrypty trybu (Auto / CO / CWU / luksus / urlop) nic nie robią, a w okienku „Priorytet / tryb pracy” zmiany są zablokowane.
 - Lista „Co blokować” sama wypełnia się domyślnym zestawem, gdy jest pusta. Twoje zmiany zostają.
 
+## v1.56: naprawa pakietu, gdy „Napraw pakiet (podmień plik)” nie znajduje pliku (pakiet 1.56)
+
+- **Pakiet z karty (tryb: card)** nie siedzi w pliku, tylko karta zakłada go przez API HA. Pasek i Diagnostyka pokazują wtedy „Zainstaluj / napraw pakiet” (co dołoży, co zaktualizuje i błędy), a nie „podmień plik”. Gdy wszystkie elementy są, a została stara wersja, ten sam przycisk ustawia wersję.
+- **„Napraw pakiet (podmień plik)”** szuka pliku pakietu po treści: czyta `configuration.yaml` (czy i skąd są włączone `packages:`), przegląda `packages/` z podkatalogami i plikami o innych nazwach. Znaleziony plik: kopia starego, wgranie nowego, sprawdzenie konfiguracji, restart dopiero po kliknięciu. Nie znalazł: pokazuje, co przeszukał, a w trybie card sam uruchamia „Zainstaluj / napraw pakiet”.
+
 ## Powiązane repo
 
 - [ems](https://github.com/voltronicpl/ems) – EMS falownika. Daje strefę G12 dla pakietu (`binary_sensor.ems_g12_tania_strefa`) i uczy się zużycia pompy (Ustawienia → Historia do nauki → Pompa ciepła).

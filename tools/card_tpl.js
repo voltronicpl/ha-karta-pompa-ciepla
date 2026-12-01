@@ -11,7 +11,7 @@
 (() => {
 const VERSION = '__VERSION__';
 // v1.22: wersja pakietu HA (packages/hydrolution_karta.yaml), ktorej oczekuje karta
-const PKG_VER = '1.55';
+const PKG_VER = '1.56';
 // v1.54: domyslna lista blokady w awarii pradu (jak w pakiecie hp_awaria)
 const AW_DEF = 'select.hydrolution_tryb_pracy=Reczny;switch.hydrolution_ogrzewanie_dozwolone=off;switch.hydrolution_grzalka_dozwolona=off;switch.hydrolution_produkcja_cwu=off;number.hydrolution_cyrkulacja_cwu_czas_pracy=1;number.hydrolution_cyrkulacja_cwu_czas_postoju=60';
 const PKG_YAML = __PKGYAML__;   // v1.41: pelna tresc pakietu YAML tej wersji (naprawa starego pliku przez File editor)
@@ -810,7 +810,7 @@ class HaKartaPompaCiepla extends HTMLElement {
     if (el._sig === sig) return; el._sig = sig;
     el.hidden = !P.old && !K.busy;
     if (K.busy) el.innerHTML = '⏳ <b>Karta instaluje / aktualizuje pakiet HA</b>… szczegóły w zakładce Nauka.';
-    else if (P.old) el.innerHTML = '⚠ <b>' + (P.ver ? 'Masz stary pakiet w HA' : 'Brak pakietu w HA') + '</b> (' + (P.ver ? 'v' + P.ver : 'brak wersji') + ', karta chce v' + P.want + '). Brakuje ' + P.miss.length + ' elementów. Kliknij: zakładka Nauka (albo Diagnostyka) → ' + (mode === 'yaml' || !P.miss.length ? '„Napraw pakiet (podmień plik)”' : '„Zainstaluj / napraw pakiet”') + '.';
+    else if (P.old) el.innerHTML = '⚠ <b>' + (P.ver ? 'Masz stary pakiet w HA' : 'Brak pakietu w HA') + '</b> (' + (P.ver ? 'v' + P.ver : 'brak wersji') + ', karta chce v' + P.want + '). Brakuje ' + P.miss.length + ' elementów. Kliknij: zakładka Nauka (albo Diagnostyka) → ' + (mode !== 'card' && (mode === 'yaml' || !P.miss.length) ? '„Napraw pakiet (podmień plik)”' : '„Zainstaluj / napraw pakiet”') + '.';
   }
   _pkHtml(esc) {
     const hass = this._hass, P = this._pkgCheck(), K = this._pk || (this._pk = {}), admin = !!(hass.user && hass.user.is_admin);
@@ -835,6 +835,8 @@ class HaKartaPompaCiepla extends HTMLElement {
         '<br><b>Droga A (jak dotąd):</b> wklej całą treść <code>packages/hydrolution_karta.yaml</code> z repo do tego pliku, Narzędzia deweloperskie → YAML → Sprawdź konfigurację, potem <b>pełny restart HA</b>.' +
         '<br><b>Droga B (raz, potem samo z HACS):</b> 1) w File editor zmień nazwę pliku na <code>hydrolution_karta.yaml.bak</code> (nic nie kasujesz, HA go po prostu nie wczyta), 2) <b>pełny restart HA</b>, 3) wróć tutaj i kliknij „Zainstaluj / napraw pakiet”. Karta założy wszystko przez API pod tymi samymi nazwami encji, a przy każdej aktualizacji karty z HACS sama dołoży i poprawi swoje elementy.</div>';
     }
+    // v1.56: pakiet z karty, wszystko jest, a wersja dalej stara (np. wczesniej blad jednego elementu) -> ponow, karta ustawi wersje
+    if (!R.create.length && !R.update.length && !R.orphan.length && R.mode === 'card' && P0.old && admin) return h + '<div class="pkw">⚠ <b>Pakiet HA z karty</b> (v' + esc(R.inst || '–') + ', karta ma v' + PKG.ver + '): wszystkie elementy są, brakuje tylko znacznika wersji. Pakiet nie jest w pliku, więc „podmień plik” tu nie pomoże. <button class="sv" data-a="pkrun">Zainstaluj / napraw pakiet</button></div>';
     if (!R.create.length && !R.update.length && !R.orphan.length) return h + (P0.old && admin ? '<div class="pkw">⚠ <b>Pakiet HA starszy niż karta</b> (v' + esc(P0.ver || '–') + ', karta ma v' + PKG.ver + '), a karta nie widzi, co dołożyć: pakiet jest pewnie w pliku YAML.' + this._pkFixHtml(esc) + '</div>' : '');
     if (!admin) return h + '<div class="pkw">⚠ <b>Pakiet HA trzeba zainstalować albo uzupełnić</b> (' + (R.create.length + R.update.length) + ' elementów). Zrobi to karta, ale tylko na koncie administratora HA: otwórz tę zakładkę jako admin.</div>';
     h += '<div class="pkw">' + (R.mode === 'card' ? '⚙ <b>Pakiet HA z karty</b> (zainstalowany v' + esc(R.inst || '–') + ', karta ma v' + PKG.ver + ')' : '⚙ <b>Brak pakietu HA</b> (albo niepełny)') + '. Karta założy go sama przez API Home Assistanta, bez wklejania plików i bez restartu. Niczego nie kasuje i nie rusza Twoich własnych encji ani automatyzacji.';
@@ -895,13 +897,59 @@ class HaKartaPompaCiepla extends HTMLElement {
     const say = (t) => { F.log.push(t); this._log('karta', 'Napraw pakiet', t); this._nauRender(); if (this._tabCur === 'dia') this._diaRender(true); };
     const old = (this._hass.states['sensor.hp_pakiet_wersja'] || {}).state || 'stary';
     try {
-      const { get, post } = await this._feOpen(say);
+      const { base, get, post } = await this._feOpen(say);
+      // v1.56: szukam pliku pakietu po tresci we wszystkich plikach packages/ (tez podkatalogi i inne nazwy) + gdzie configuration.yaml wlacza pakiety
       let path = null, cur = '';
-      for (const f of ['/homeassistant/packages/hydrolution_karta.yaml', '/config/packages/hydrolution_karta.yaml']) {
-        const t = await get(f).catch(() => '');
-        if (t && t !== 'File not found' && !/^\[Errno/.test(t)) { path = f; cur = t; break; }
+      const seen = [], dirs = [];
+      const lsd = async (d) => {
+        const r = await fetch(base + '/api/listdir?path=' + encodeURIComponent(d), { credentials: 'same-origin' }).catch(() => null);
+        if (!r || !r.ok) return null;
+        let j = null; try { j = await r.json(); } catch (e) { return null; }
+        const arr = Array.isArray(j) ? j : (j && (j.content || j.files)) || [];
+        return arr.map((x) => ({ p: x.fullpath || (d.replace(/\/$/, '') + '/' + x.name), n: String(x.name || ''), dir: x.dir === true || x.type === 'dir' || x.isdir === true }));
+      };
+      for (const root of ['/homeassistant', '/config']) {
+        const cy = await get(root + '/configuration.yaml').catch(() => '');
+        if (!cy || cy === 'File not found' || /^\[Errno/.test(cy)) continue;
+        const m = /packages:\s*!include_dir_(?:named|merge_named|list|merge_list)\s+([^\s#]+)/.exec(cy);
+        const m2 = /packages:\s*!include\s+([^\s#]+)/.exec(cy);
+        if (m) { dirs.push(root + '/' + m[1].replace(/^\.\//, '').replace(/\/$/, '')); say('configuration.yaml (' + root + '): pakiety włączone z folderu ' + m[1] + '.'); }
+        else if (m2) { dirs.push('FILE:' + root + '/' + m2[1].replace(/^\.\//, '')); say('configuration.yaml (' + root + '): pakiety z pliku ' + m2[1] + '.'); }
+        else say('configuration.yaml (' + root + '): brak „packages:” (HA nie wczytuje pakietów z plików).');
+        break;
       }
-      if (!path) throw new Error('nie znalazłem pliku (sprawdzone /homeassistant/packages i /config/packages) packages/hydrolution_karta.yaml (ani w /homeassistant, ani w /config).');
+      ['/homeassistant/packages', '/config/packages'].forEach((d) => { if (dirs.indexOf(d) < 0) dirs.push(d); });
+      const isPkg = (t) => !!t && t !== 'File not found' && !/^\[Errno/.test(t) && /hydrolution/.test(t) && /(WERSJA PAKIETU|hp_pakiet_wersja|hp_g12_tania|hp_awaria)/.test(t);
+      const walk = async (d, depth) => {
+        if (path || depth > 3) return;
+        const L = await lsd(d);
+        if (!L) { seen.push(d + ' (nie da się wylistować)'); return; }
+        seen.push(d + ' (' + L.length + ' poz.)');
+        for (const x of L) {
+          if (path) return;
+          if (x.dir) { await walk(x.p, depth + 1); continue; }
+          if (!/\.ya?ml$/i.test(x.n)) continue;
+          const t = await get(x.p).catch(() => '');
+          if (isPkg(t)) { path = x.p; cur = t; }
+        }
+      };
+      for (const d of dirs) {
+        if (path) break;
+        if (d.startsWith('FILE:')) { const f = d.slice(5), t = await get(f).catch(() => ''); seen.push(f); if (isPkg(t)) { path = f; cur = t; } continue; }
+        await walk(d, 0);
+      }
+      if (!path) {
+        say('Przeszukane: ' + (seen.join(', ') || 'nic') + '. Pliku pakietu (z „hydrolution” i hp_…) tam nie ma.');
+        if (this._pkMode() === 'card') {
+          say('Pakiet nie siedzi w pliku: zainstalowała go karta przez API HA (tryb: card). Uruchamiam „Zainstaluj / napraw pakiet”.');
+          F.busy = false; this._nauRender();
+          await this._pkRun(false);
+          const K = this._pk || {};
+          say(K.err && K.err.length ? 'Nie wyszło (' + K.err.length + '): ' + K.err.join(' | ') : 'Pakiet z karty zaktualizowany do ' + PKG.ver + ' (bez restartu).');
+          return;
+        }
+        throw new Error('nie znalazłem pliku pakietu w packages/ (szukałem po treści, też inne nazwy i podkatalogi).');
+      }
       say('Plik: ' + path + ' (' + cur.length + ' znaków).');
       const bak = path + '.bak-v' + old + '-' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
       await post('save', { filename: bak, text: cur });
@@ -1075,7 +1123,7 @@ class HaKartaPompaCiepla extends HTMLElement {
       }
       if (!mine) { K.busy = false; try { localStorage.removeItem('hkpc_pk_lock'); } catch (e) { /* brak */ } return; }
     } catch (e) { /* brak danych uzytkownika: tylko blokada lokalna */ }
-    K.auto = !!auto; K.log = []; K.err = []; this._pkBar(); if (this._tabCur === 'nau') this._nauRender();
+    K.auto = !!auto; K.log = []; K.err = []; this._pkBar(); if (this._tabCur === 'nau') this._nauRender(); if (this._tabCur === 'dia') this._diaRender(true);
     let updErr = false;
     try {
       await this._pkReg(true);
@@ -1085,7 +1133,7 @@ class HaKartaPompaCiepla extends HTMLElement {
       for (const x of list) {
         try { await this._pkDo(x.it, x.op); K.log.push((x.op === 'add' ? 'dodane: ' : 'zaktualizowane: ') + this._pkName(x.it)); }
         catch (e) { if (x.op === 'upd') updErr = true; K.err.push(this._pkName(x.it) + ': ' + this._pkErr(e)); }
-        if (this._tabCur === 'nau') this._nauRender();
+        if (this._tabCur === 'nau') this._nauRender(); if (this._tabCur === 'dia') this._diaRender(true);
         try { await hass.callWS({ type: 'frontend/set_user_data', key: 'hkpc_pk_lock', value: { id: me, ts: Date.now() } }); } catch (e) { /* brak */ }
       }
       if (!updErr && (await this._pkWait(() => !!hass.states['input_text.hp_pakiet_karta'] || !!this._hass.states['input_text.hp_pakiet_karta'], 5000))) {
@@ -1097,7 +1145,7 @@ class HaKartaPompaCiepla extends HTMLElement {
     try { await hass.callWS({ type: 'frontend/set_user_data', key: 'hkpc_pk_lock', value: null }); } catch (e) { /* brak */ }
     try { localStorage.removeItem('hkpc_pk_lock'); } catch (e) { /* brak */ }
     this._pkEl._sig = null; this._pkBar();
-    if (this._tabCur === 'nau') this._nauRender();
+    if (this._tabCur === 'nau') this._nauRender(); if (this._tabCur === 'dia') this._diaRender(true);
   }
   async _pkFree() {
     const K = this._pk || (this._pk = {}), hass = this._hass;
@@ -1235,7 +1283,7 @@ class HaKartaPompaCiepla extends HTMLElement {
     if (D.copied && Date.now() - D.copied < 4000) h += '<div class="info">Skopiowane do schowka (' + D.copiedN + ' znaków): wklej w czacie.</div>';
     if (D.copyTxt) h += '<div class="info">Schowek zablokowany w tej przeglądarce: tekst jest zaznaczony niżej, zrób Ctrl+C (na telefonie: przytrzymaj → Kopiuj). <button data-a="dcpx">Zamknij</button><textarea class="cp" readonly>' + esc(D.copyTxt) + '</textarea></div>';
     // v1.42: pakiet HA (wersja + naprawa) tez tutaj
-    { const P = this._pkgCheck(); h += '<div class="sec"><div class="st2">Pakiet HA</div><div class="dl"><div><span>Wersja</span><b class="' + (P.old ? 'bad' : 'good') + '">' + esc(P.ver || 'brak') + '</b> (karta chce ' + PKG_VER + ', tryb: ' + esc(this._pkMode()) + ')' + (P.miss.length ? ' · brakuje: ' + esc(P.miss.join(', ')) : '') + '</div></div>' + (P.old ? '<div class="pkw">' + this._pkFixHtml(esc) + '</div>' : '') + '</div>'; }
+    { const P = this._pkgCheck(); h += '<div class="sec"><div class="st2">Pakiet HA</div><div class="dl"><div><span>Wersja</span><b class="' + (P.old ? 'bad' : 'good') + '">' + esc(P.ver || 'brak') + '</b> (karta chce ' + PKG_VER + ', tryb: ' + esc(this._pkMode()) + ')' + (P.miss.length ? ' · brakuje: ' + esc(P.miss.join(', ')) : '') + '</div></div>' + ((P.old || (this._pk && (this._pk.busy || (this._pk.err && this._pk.err.length)))) ? (this._pkMode() === 'card' ? this._pkHtml(esc) : '<div class="pkw">' + this._pkFixHtml(esc) + '</div>') : '') + '</div>'; }
     if (D.err) h += '<div class="warn">' + esc(D.err) + '</div>';
     // 1) ESP
     const dg = st['sensor.hydrolution_diagnostyka_esp'], pe = st[E.esp_plan], off = st[E.esp_off], ss = st[E.esp_stat];
@@ -1328,6 +1376,8 @@ class HaKartaPompaCiepla extends HTMLElement {
         else if (a === 'dsave') this._diaSave();
         else if (a === 'dall') { D.all = !D.all; this._diaRender(true); }
         else if (a === 'pkfix') this._pkFix();
+        else if (a === 'pkrun') this._pkRun(false);
+        else if (a === 'pkok') { const K = this._pk || {}; K.log = []; K.err = []; this._diaRender(true); }
         else if (a === 'pkfixr') this._pkFixRestart();
         else if (a === 'pkcopy') this._pkCopy();
         else if (a === 'more') this._more(t.getAttribute('data-e'));
