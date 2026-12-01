@@ -11,7 +11,9 @@
 (() => {
 const VERSION = '__VERSION__';
 // v1.22: wersja pakietu HA (packages/hydrolution_karta.yaml), ktorej oczekuje karta
-const PKG_VER = '1.53';
+const PKG_VER = '1.54';
+// v1.54: domyslna lista blokady w awarii pradu (jak w pakiecie hp_awaria)
+const AW_DEF = 'select.hydrolution_tryb_pracy=Reczny;switch.hydrolution_ogrzewanie_dozwolone=off;switch.hydrolution_grzalka_dozwolona=off;switch.hydrolution_produkcja_cwu=off;number.hydrolution_cyrkulacja_cwu_czas_pracy=1;number.hydrolution_cyrkulacja_cwu_czas_postoju=60';
 const PKG_YAML = __PKGYAML__;   // v1.41: pelna tresc pakietu YAML tej wersji (naprawa starego pliku przez File editor)
 // v1.35: krzywa fabryczna P1..P7 (stala, z pompy 22.11.2026; nie da sie jej zmienic ani zapisac, tylko przywolac)
 const KRZ_FAB = [40, 30, 29, 28, 25, 18, 5];
@@ -36,7 +38,7 @@ const POP_CSS = '.el.ok{border-radius:8px;animation:hpok 1.5s ease-out}' +
   '#sch .tabs{display:flex;flex-wrap:wrap;gap:.5em;margin-bottom:1em}#sch .tab{display:flex;align-items:center;gap:.5em}' +
   '#sch .tab.on{background:linear-gradient(180deg,#2b8cf2,#1260bf);border-color:#6ec1ff;font-weight:600}' +
   '#sch .dot{width:.7em;height:.7em;border-radius:50%;background:#59626d}#sch .dot.a{background:#43d343;box-shadow:0 0 6px #43d343}#sch .dot.w{background:#ffb300;box-shadow:0 0 6px #ffb300}' +
-  '#sch .aw{margin:0 0 1em;padding:.6em 1em;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.14)}#sch .aw.al{background:rgba(255,60,40,.16);border-color:rgba(255,90,70,.75)}#sch .aw .lh{margin:0 0 .3em}#sch .aw .v{opacity:.85}#sch .aw label{cursor:pointer}#sch .aw small{display:block;opacity:.7;margin-top:.25em}#sch .aw .wn2{color:#ffd9a0}' +
+  '#sch .aw{margin:0 0 1em;padding:.6em 1em;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.14)}#sch .aw.al{background:rgba(255,60,40,.16);border-color:rgba(255,90,70,.75)}#sch .aw .lh{margin:0 0 .3em}#sch .aw .v{opacity:.85}#sch .aw label{cursor:pointer}#sch .aw small{display:block;opacity:.7;margin-top:.25em}#sch .aw .wn2{color:#ffd9a0}#sch .aw input:not([type=checkbox]){background:rgba(10,12,16,.85);color:#fff;border:1px solid rgba(110,193,255,.5);border-radius:6px;padding:.3em .5em;font:inherit}#sch .aw .cfg{margin-top:.5em;padding-top:.5em;border-top:1px solid rgba(255,255,255,.12);display:grid;gap:.45em}#sch .aw .cfg>div{display:flex;flex-wrap:wrap;align-items:center;gap:.4em}#sch .aw .cfg .k{min-width:8.5em;opacity:.85}#sch .aw .cfg input[type=text],#sch .aw .cfg input:not([type]){min-width:18em;flex:0 1 24em}#sch .aw .cfg input[type=number]{width:5.5em}#sch .aw .chip{display:inline-flex;align-items:center;gap:.3em;padding:.15em .5em;border-radius:999px;background:rgba(255,255,255,.1)}#sch .aw .chip button{padding:0 .35em;line-height:1.2}' +
   '#sch .warn{margin:0 0 1em;padding:.7em 1em;border-radius:8px;background:rgba(255,160,0,.15);border:1px solid rgba(255,180,0,.6);color:#ffd9a0}' +
   '#sch .info{margin:0 0 1em;padding:.7em 1em;border-radius:8px;background:rgba(41,182,246,.12);border:1px solid rgba(41,182,246,.45)}' +
   '#sch .lh{display:flex;flex-wrap:wrap;align-items:center;gap:.6em 1.6em;margin-bottom:.8em}#sch .lh .ds{opacity:.8;flex:1 1 22em}' +
@@ -386,9 +388,11 @@ class HaKartaPompaCiepla extends HTMLElement {
     // v1.39: znacznik ESP + linia "teraz" (tryb CWU w pompie, cyrkulacja, obecnosc)
     ids.push(E.esp_plan, E.esp_cwu, E.esp_cyrk, E.esp_noc, E.esp_grz, E.esp_stat, E.cwu_plan, E.cyrk_plan, E.hwmode, E.hwc_run, E.hwc_still, 'input_text.hp_obecnosc_encje', E.g12_tania, E.cwu_boost); this._obecIds().forEach((i) => ids.push(i));
     // v1.53: awaria pradu (napiecia zaokraglone do 5 V, zeby nie przerysowywac co odczyt)
-    ids.push(E.aw_wl, E.aw_tn, E.aw_stan, E.aw_info, E.aw_siec, E.aw_fal, E.esp_aw, E.g12_do);
+    let awC = null; try { awC = this._awEnt(); } catch (e) { awC = null; }
+    ids.push(E.aw_wl, E.aw_tn, E.aw_stan, E.aw_info, E.aw_siec, E.esp_aw, E.g12_do, E.aw_nap, E.aw_falc, E.aw_tan, E.aw_prog, E.aw_opo, E.aw_tania, E.aw_akc);
+    if (awC && awC.f) ids.push(awC.f);
     const sig = ids.map((i) => (st[i] ? st[i].state + (st[i].attributes && st[i].attributes.next_event || '') : '?')).join('|') +
-      '|' + [E.aw_v1, E.aw_v2, E.aw_v3].map((i) => { const v = st[i] ? parseFloat(st[i].state) : NaN; return isNaN(v) ? (st[i] ? st[i].state : '?') : Math.round(v / 5); }).join(',');
+      '|' + (awC ? awC.v : []).map((i) => { const v = st[i] ? parseFloat(st[i].state) : NaN; return isNaN(v) ? (st[i] ? st[i].state : '?') : Math.round(v / 5); }).join(',');
     const busy = S.drag || (this._schEl.shadowRoot ? false : false) || (this._root && this._root.activeElement && this._schEl.contains(this._root.activeElement));
     if (sig !== S.sig && !busy) { S.sig = sig; this._schRender(true); }
   }
@@ -480,25 +484,105 @@ class HaKartaPompaCiepla extends HTMLElement {
   _awHtml(esc) {
     const st = this._hass.states, E = this._E, s = (i) => (st[i] ? st[i].state : undefined);
     if (!st[E.aw_wl]) return '<div class="aw"><div class="lh"><b>Awaria prądu</b><span class="ds">brak encji <code>' + E.aw_wl + '</code>: zaktualizuj pakiet do ' + PKG_VER + '</span></div></div>';
-    const on = s(E.aw_wl) === 'on', stan = s(E.aw_stan) || '', blok = stan === 'awaria' || stan === 'czekam';
+    const C = this._awEnt(), on = s(E.aw_wl) === 'on', stan = s(E.aw_stan) || '', blok = stan === 'awaria' || stan === 'czekam';
     const czeka = s(E.aw_tn) !== 'on', siec = s(E.aw_siec) === 'on';
-    const V = [E.aw_v1, E.aw_v2, E.aw_v3].map((i, k) => { const v = st[i] ? parseFloat(st[i].state) : NaN; return 'L' + (k + 1) + ' ' + (isNaN(v) ? (st[i] ? esc(st[i].state) : '–') : '<b' + (v < 180 ? ' style="color:#ff6b5a"' : '') + '>' + Math.round(v) + '</b>') + ' V'; }).join(' · ');
-    const ems = [E.aw_v1, E.aw_v2, E.aw_v3, E.aw_fal].some((i) => st[i]);
+    const V = C.v.map((i) => { const x = st[i], v = x ? parseFloat(x.state) : NaN, n = (x && x.attributes.friendly_name) || i; return '<span title="' + esc(i) + '">' + esc(n.length > 22 ? '…' + n.slice(-20) : n) + ' ' + (isNaN(v) ? (x ? esc(x.state) : '<i class="wn2">brak encji</i>') : '<b' + (v < C.prog ? ' style="color:#ff6b5a"' : '') + '>' + Math.round(v) + '</b> V') + '</span>'; }).join(' · ');
     const doT = Number(s(E.g12_do));
     let t;
-    if (stan === 'awaria') t = '⚠ AWARIA: pompa zablokowana (Ręczny, bez CO, CWU, grzałki i cyrkulacji), harmonogramy wstrzymane';
-    else if (stan === 'czekam') t = 'Prąd wrócił, czekam na tanią strefę' + (doT > 0 ? ' (za ' + (doT >= 60 ? Math.floor(doT / 60) + ' h ' : '') + (doT % 60) + ' min)' : '') + '. Pompa dalej zablokowana.';
+    if (stan === 'awaria') t = '⚠ AWARIA: ' + (C.ownA ? 'zablokowane wg Twojej listy (' + C.a.length + ' poz.)' : 'pompa zablokowana (Ręczny, bez CO, CWU, grzałki i cyrkulacji)') + ', harmonogramy wstrzymane';
+    else if (stan === 'czekam') t = 'Prąd wrócił, czekam na tanią strefę' + (C.tan === E.aw_tan_def && doT > 0 ? ' (za ' + (doT >= 60 ? Math.floor(doT / 60) + ' h ' : '') + (doT % 60) + ' min)' : '') + '. Pompa dalej zablokowana.';
     else if (stan === 'przywroc' || stan === 'przywracam') t = 'Przywracam pompę…';
     else if (!on) t = 'Wyłączone';
-    else t = siec ? 'Brak sieci, po 30 s blokuję pompę' : 'Czuwa';
+    else t = siec ? 'Brak sieci, po ' + C.opo + ' s blokuję pompę' : 'Czuwa';
     let h = '<div class="aw' + (blok ? ' al' : '') + '"><div class="lh"><button class="tg' + (on ? ' on' : '') + '" data-a="awwl" title="Włącz / wyłącz funkcję awarii prądu"><i></i></button><b>Awaria prądu</b><span>' + esc(t) + '</span>' +
-      (blok ? '<button data-a="awnow" title="Zdejmij blokadę i przywróć tryb pompy sprzed awarii">Przywróć teraz</button>' : '') + '</div>';
-    h += '<div class="v">Sieć: ' + (ems ? V + ' · falownik: ' + esc(s(E.aw_fal) || '–') : '<span class="wn2">nie widzę encji EMS (<code>' + E.aw_v1 + '</code>…)</span>') +
+      (blok ? '<button data-a="awnow" title="Zdejmij blokadę i przywróć tryb pompy sprzed awarii">Przywróć teraz</button>' : '') +
+      '<button data-a="awcfg" title="Wybór encji, próg i opóźnienie">' + (this._awCfg ? 'Zwiń ustawienia' : '⚙ Ustawienia') + '</button></div>';
+    h += '<div class="v">Sieć: ' + (V || '<i class="wn2">brak encji napięć</i>') + (C.f ? ' · falownik: ' + (st[C.f] ? esc(st[C.f].state) : '<i class="wn2">brak encji</i>') : '') +
+      ' · tania strefa: ' + (s(E.aw_tania) === 'on' ? 'teraz' : s(E.aw_tania) === 'off' ? 'nie' : '–') +
       ' &nbsp; <label><input type="checkbox" data-a="awtn"' + (czeka ? ' checked' : '') + (st[E.aw_tn] ? '' : ' disabled') + '> po powrocie prądu czekaj na tanią strefę</label></div>';
+    if (this._awCfg) h += this._awCfgHtml(esc, C);
     if (on && !st[E.esp_aw]) h += '<small class="wn2">Brak <code>' + E.esp_aw + '</code>: wgraj ESP v5.9, inaczej ESP po 5 min bez HA sam wróci do Auto i włączy produkcję CWU.</small>';
     if (s(E.aw_info)) h += '<small>Ostatnio: ' + esc(s(E.aw_info)) + '</small>';
-    h += '<small>Awaria = faza poniżej 180 V albo falownik niedostępny przez 30 s. Powrót = sieć OK przez 5 min' + (czeka ? ' i tania strefa G12' : '') + ', potem tryb sprzed awarii.</small></div>';
+    h += '<small>Awaria = któreś napięcie poniżej ' + C.prog + ' V albo encje niedostępne przez ' + C.opo + ' s. Powrót = sieć OK przez 5 min' + (czeka ? ' i tania strefa' : '') + ', potem tryb sprzed awarii.</small></div>';
     return h;
+  }
+  // v1.54: encje awarii z pomocnikow (puste = domyslne z EMS)
+  _awEnt() {
+    const st = this._hass.states, E = this._E, s = (i) => (st[i] ? String(st[i].state) : '');
+    const bad = (x) => x === '' || x === 'unknown' || x === 'unavailable';
+    const rv = s(E.aw_nap), rf = s(E.aw_falc).trim(), rt = s(E.aw_tan).trim();
+    const v = bad(rv) ? [E.aw_v1, E.aw_v2, E.aw_v3] : rv.split(',').map((x) => x.trim()).filter((x) => /^[a-z_]+\./.test(x));
+    const f = bad(rf) ? E.aw_fal : /^[a-z_]+\./.test(rf) ? rf : null;
+    const pv = parseFloat(s(E.aw_prog)), ov = parseFloat(s(E.aw_opo));
+    const ra = s(E.aw_akc).trim(), a = (bad(ra) ? AW_DEF : ra.replace(/\.~/g, '.hydrolution_')).split(';').map((p) => p.split('=')).filter((kv) => kv.length === 2 && /^[a-z_]+\.[a-z0-9_]+$/.test(kv[0].trim()) && kv[1].trim() !== '').map((kv) => ({ e: kv[0].trim(), v: kv[1].trim() }));
+    return { v, f, tan: bad(rt) ? E.aw_tan_def : rt, prog: pv > 0 ? pv : 180, opo: ov > 0 ? ov : 30, ownV: !bad(rv), ownF: !bad(rf), ownT: !bad(rt), a, ownA: !bad(ra) };
+  }
+  _awAkcSave(list) {
+    const raw = list.map((x) => x.e + '=' + x.v).join(';').replace(/\.hydrolution_/g, '.~');
+    if (raw.length > 255) { this._awMsg = 'Lista za długa (' + raw.length + ' z 255 znaków). Usuń coś albo skróć.'; this._schRender(); return; }
+    this._awMsg = ''; this._awSet(this._E.aw_akc, raw || '-');
+  }
+  _awValOpts(e) {
+    const s = this._hass.states[e], d = e.split('.')[0];
+    if (!s) return [];
+    if (d === 'select' || d === 'input_select') return (s.attributes.options || []).slice();
+    if (d === 'number' || d === 'input_number') return [String(s.attributes.min), String(s.attributes.max)];
+    return ['off', 'on'];
+  }
+  _awCfgHtml(esc, C) {
+    const st = this._hass.states, E = this._E, ok = (i) => !!st[i];
+    const nm = (i) => esc((st[i] && st[i].attributes.friendly_name) || i);
+    const ids = Object.keys(st);
+    const dl = (id, list) => '<datalist id="' + id + '">' + list.slice(0, 400).map((i) => '<option value="' + esc(i) + '">' + nm(i) + '</option>').join('') + '</datalist>';
+    const vc = ids.filter((i) => i.startsWith('sensor.') && st[i].attributes.unit_of_measurement === 'V' && C.v.indexOf(i) < 0).sort();
+    const fc = ids.filter((i) => i.startsWith('sensor.') || i.startsWith('binary_sensor.')).sort();
+    const tc = ids.filter((i) => i.startsWith('binary_sensor.')).sort();
+    const miss = !ok(E.aw_nap) || !ok(E.aw_prog);
+    let h = '<div class="cfg">' + (miss ? '<small class="wn2">Brak pomocników ustawień: zaktualizuj pakiet do ' + PKG_VER + '.</small>' : '');
+    h += '<div><span class="k">Napięcia faz</span>' + C.v.map((i) => '<span class="chip" title="' + esc(i) + '">' + nm(i) + (ok(i) ? '' : ' <i class="wn2">(brak)</i>') + '<button data-a="awvdel" data-e="' + esc(i) + '" title="Usuń z listy">×</button></span>').join('') +
+      '<input list="aw_dlv" data-k="awv" placeholder="dodaj encję napięcia…">' + dl('aw_dlv', vc) + '<button data-a="awvadd">Dodaj</button>' +
+      (C.ownV ? '<button data-a="awvdef" title="Wróć do L1–L3 z EMS">Domyślne (EMS)</button>' : '<small style="display:inline;margin:0">domyślne z EMS</small>') + '</div>';
+    h += '<div><span class="k">Falownik</span><input list="aw_dlf" data-k="awf" value="' + esc(C.f || '-') + '" title="„-” = bez falownika">' + dl('aw_dlf', fc) + '<button data-a="awfset">Ustaw</button>' +
+      (C.ownF ? '<button data-a="awfdef">Domyślny (EMS)</button>' : '') + '<small style="display:inline;margin:0">niedostępny = awaria, „-” = nie sprawdzaj</small></div>';
+    h += '<div><span class="k">Tania strefa</span><input list="aw_dlt" data-k="awt" value="' + esc(C.tan) + '">' + dl('aw_dlt', tc) + '<button data-a="awtset">Ustaw</button>' +
+      (C.ownT ? '<button data-a="awtdef">Domyślna (EMS)</button>' : '') + '<small style="display:inline;margin:0">' + (ok(C.tan) ? '' : 'brak tej encji, biorę strefę G12 z pakietu') + '</small></div>';
+    h += '<div><span class="k">Próg napięcia</span><input type="number" data-a="awprog" min="50" max="260" step="5" value="' + C.prog + '"' + (ok(E.aw_prog) ? '' : ' disabled') + '> V' +
+      '<span class="k" style="margin-left:1.5em">Opóźnienie</span><input type="number" data-a="awopo" min="5" max="600" step="5" value="' + C.opo + '"' + (ok(E.aw_opo) ? '' : ' disabled') + '> s</div>';
+    // v1.54: co blokowac w awarii (kolejnosc = kolejnosc blokowania, przywracanie od konca)
+    const dn = (e) => e.split('.')[0];
+    const ac = ids.filter((i) => ['select', 'input_select', 'switch', 'input_boolean', 'number', 'input_number', 'light', 'fan'].indexOf(dn(i)) >= 0).sort();
+    const vl = (x) => (dn(x.e) === 'switch' || dn(x.e) === 'input_boolean' || dn(x.e) === 'light' || dn(x.e) === 'fan') ? (x.v === 'off' ? 'wyłącz' : x.v === 'on' ? 'włącz' : x.v) : x.v;
+    h += '<div><span class="k">Co blokować</span>' + C.a.map((x, k) => '<span class="chip" title="' + esc(x.e) + '">' + (k + 1) + '. ' + nm(x.e) + ' → <b>' + esc(vl(x)) + '</b>' + (ok(x.e) ? '' : ' <i class="wn2">(brak)</i>') +
+      '<button data-a="awadel" data-i="' + k + '" title="Usuń z listy">×</button></span>').join('') + (C.a.length ? '' : '<i class="wn2">nic (awaria tylko wstrzyma harmonogramy)</i>') + '</div>';
+    h += '<div><span class="k"></span><input list="aw_dla" data-a="awae" data-k="awae" placeholder="encja (przełącznik, select, liczba)…">' + dl('aw_dla', ac) +
+      '<input list="aw_dlval" data-k="awav" placeholder="wartość: off / on / opcja / liczba" style="min-width:12em;flex:0 1 14em"><datalist id="aw_dlval"></datalist><button data-a="awaadd">Dodaj</button>' +
+      (C.ownA ? '<button data-a="awadef" title="Tryb Ręczny, ogrzewanie, grzałka, produkcja CWU wył., cyrkulacja 1/60">Domyślne</button>' : '<small style="display:inline;margin:0">domyślna lista</small>') + '</div>';
+    if (this._awMsg) h += '<small class="wn2">' + esc(this._awMsg) + '</small>';
+    h += '<small>Blokuje po kolei z góry, po awarii przywraca od dołu wartości sprzed awarii. Nie zmieniaj listy w trakcie awarii.</small>';
+    return h + '</div>';
+  }
+  _awSet(id, v) { if (this._hass.states[id]) this._hass.callService('input_text', 'set_value', { entity_id: id, value: String(v).slice(0, 255) }); }
+  _awClick(a, t) {
+    try { if (t.tagName === 'BUTTON') t.blur(); } catch (e) { /* brak */ }
+    const E = this._E, C = this._awEnt(), box = t.closest('.aw'), val = (k) => { const x = box && box.querySelector('[data-k="' + k + '"]'); return x ? String(x.value || '').trim() : ''; };
+    if (a === 'awcfg') { this._awCfg = !this._awCfg; this._schRender(); return; }
+    if (a === 'awvdel') { this._awSet(E.aw_nap, C.v.filter((i) => i !== t.getAttribute('data-e')).join(',') || '-'); return; }
+    if (a === 'awvadd') { const v = val('awv'); if (/^[a-z_]+\.[a-z0-9_]+$/.test(v) && C.v.indexOf(v) < 0) this._awSet(E.aw_nap, C.v.concat([v]).join(',')); return; }
+    if (a === 'awvdef') { this._awSet(E.aw_nap, ''); return; }
+    if (a === 'awfset') { const v = val('awf'); if (v === '-' || /^[a-z_]+\.[a-z0-9_]+$/.test(v)) this._awSet(E.aw_falc, v === C.f && !C.ownF ? '' : v); return; }
+    if (a === 'awfdef') { this._awSet(E.aw_falc, ''); return; }
+    if (a === 'awtset') { const v = val('awt'); if (/^[a-z_]+\.[a-z0-9_]+$/.test(v)) this._awSet(E.aw_tan, v === E.aw_tan_def ? '' : v); return; }
+    if (a === 'awtdef') { this._awSet(E.aw_tan, ''); return; }
+    if (a === 'awadel') { const k = Number(t.getAttribute('data-i')); this._awAkcSave(C.a.filter((x, i) => i !== k)); return; }
+    if (a === 'awadef') { this._awMsg = ''; this._awSet(E.aw_akc, ''); return; }
+    if (a === 'awaadd') {
+      const e = val('awae'), v = val('awav'), d = e.split('.')[0];
+      if (!/^[a-z_]+\.[a-z0-9_]+$/.test(e)) { this._awMsg = 'Podaj encję, np. switch.hydrolution_grzalka_dozwolona.'; this._schRender(); return; }
+      const opts = this._awValOpts(e);
+      const okV = (d === 'number' || d === 'input_number') ? !isNaN(parseFloat(v)) : (d === 'select' || d === 'input_select') ? opts.indexOf(v) >= 0 : (v === 'on' || v === 'off');
+      if (!okV) { this._awMsg = 'Zła wartość dla ' + e + (opts.length ? ': ' + opts.join(' / ') : '') + '.'; this._schRender(); return; }
+      this._awAkcSave(C.a.filter((x) => x.e !== e).concat([{ e, v: (d === 'number' || d === 'input_number') ? String(parseFloat(v)) : v }]));
+    }
   }
   _schBind() {
     const el = this._schEl, S = () => this._sch;
@@ -556,11 +640,14 @@ class HaKartaPompaCiepla extends HTMLElement {
       else if (a === 'en') hass.callService('input_boolean', 'toggle', { entity_id: l.en });
       else if (a === 'awwl') hass.callService('input_boolean', 'toggle', { entity_id: this._E.aw_wl });
       else if (a === 'awnow') hass.callService('input_text', 'set_value', { entity_id: this._E.aw_stan, value: 'przywroc' });
+      else if (a.startsWith('aw')) this._awClick(a, t);
       else if (a === 'mk') this._schCreate();
     });
     el.addEventListener('change', (ev) => {
       const t = ev.target, a = t.getAttribute && t.getAttribute('data-a'); if (!a) return;
       if (a === 'awtn') { this._hass.callService('input_boolean', t.checked ? 'turn_off' : 'turn_on', { entity_id: this._E.aw_tn }); return; }
+      if (a === 'awae') { const dlv = t.parentNode && t.parentNode.querySelector('#aw_dlval'); if (dlv) dlv.innerHTML = this._awValOpts(String(t.value).trim()).map((o) => '<option value="' + String(o).replace(/"/g, '&quot;') + '">').join(''); return; }
+      if (a === 'awprog' || a === 'awopo') { const v = parseFloat(String(t.value).replace(',', '.')), id = a === 'awprog' ? this._E.aw_prog : this._E.aw_opo; if (!isNaN(v) && this._hass.states[id]) this._hass.callService('input_number', 'set_value', { entity_id: id, value: a === 'awprog' ? Math.max(50, Math.min(260, Math.round(v / 5) * 5)) : Math.max(5, Math.min(600, Math.round(v / 5) * 5)) }); return; }
       const l = lane(), dr = this._schDraft(l), hass = this._hass;
       if (a === 'par') {
         const e = t.getAttribute('data-e');
@@ -904,6 +991,7 @@ class HaKartaPompaCiepla extends HTMLElement {
       // wartosci domyslne tylko dla swiezej encji (nie nadpisuje przywroconej wartosci)
       const DEF = { 'input_number.hp_cwu_lux_max': 60, 'input_number.hp_cwu_czekaj_min': 30, 'input_number.hp_cyrk_po_wyjsciu': 5, 'input_number.hp_cyrk_wymus_min': 60, 'input_number.hp_noc_przesuniecie': -2,
         'input_number.hp_dzien_przesuniecie': 0, 'input_number.hp_cyrk_praca': 60, 'input_number.hp_cyrk_postoj': 1, 'input_text.hp_g12_strefy': '22:00-06:00,13:00-15:00',
+        'input_number.hp_awaria_prog': 180, 'input_number.hp_awaria_opoznienie': 30,
         'input_select.hp_cwu_tryb_w_oknie': 'Luksus', 'input_select.hp_cwu_tryb_poza': 'Normalny' };
       if (DEF[eid] === undefined) return;
       let s = null; try { s = await hass.callApi('GET', 'states/' + eid); } catch (e) { s = null; }

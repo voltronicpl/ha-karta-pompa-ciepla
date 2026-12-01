@@ -121,6 +121,15 @@ E = dict(
     aw_v3='sensor.ecobss_siec_napiecie_l3',
     aw_fal='sensor.ecobss_falownik_stan_pracy',
     esp_aw='switch.hydrolution_awaria_pradu_z_ha',
+    # v1.54: encje awarii wybierane na karcie (puste = aw_v1..3 / aw_fal / ems_g12_tania_strefa), prog i opoznienie
+    aw_nap='input_text.hp_awaria_napiecia',
+    aw_falc='input_text.hp_awaria_falownik',
+    aw_tan='input_text.hp_awaria_tania',
+    aw_prog='input_number.hp_awaria_prog',
+    aw_opo='input_number.hp_awaria_opoznienie',
+    aw_tania='binary_sensor.hp_awaria_tania_strefa',
+    aw_tan_def='binary_sensor.ems_g12_tania_strefa',
+    aw_akc='input_text.hp_awaria_akcje',  # v1.54: co blokowac w awarii (encja=wartosc;...)
 )
 
 # cyrkulacja CWU "wlaczona" = nie jest w stanie praca 1 min / postoj 60 min (brak rejestru wl/wyl w SMO40)

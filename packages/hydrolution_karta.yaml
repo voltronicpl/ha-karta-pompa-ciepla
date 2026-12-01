@@ -5,8 +5,9 @@
 #     packages: !include_dir_named packages
 # Encje ESP zakladaja domyslne nazwy z v5.3 (sensor.hydrolution_...). Plan offline (v1.34) wymaga ESP v5.5.
 # v1.53: Awaria pradu bierze napiecia sieci z EMS (sensor.ecobss_siec_napiecie_l1..3) i ESP v5.9 (switch.hydrolution_awaria_pradu_z_ha).
+# v1.54: encje awarii (napiecia, falownik, tania strefa), prog i opoznienie ustawiane na karcie (input_text/input_number hp_awaria_*).
 # NAPIECIE ponizej (230 V) - do szacowania mocy elektrycznej z pradu jednostki zewn.
-# WERSJA PAKIETU: 1.53 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
+# WERSJA PAKIETU: 1.54 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
 # zolte ostrzezenie, gdy w HA siedzi starszy pakiet. Po wklejeniu: PELNY restart HA.
 # =====================================================================
 
@@ -288,19 +289,35 @@ template:
         unique_id: hp_antylegionella_ostatnio
         device_class: timestamp
         state: "{{ now().isoformat() }}"
-  # v1.53: awaria pradu - surowy stan (bez opoznienia; 30 s / 5 min liczy automatyzacja hp_awaria).
-  #        on = ktoras faza sieci < 180 V albo encje falownika (EMS/datalogger ecobss) niedostepne. Brak encji ecobss = off.
+  # v1.53: awaria pradu - surowy stan (bez opoznienia; opoznienie / 5 min liczy automatyzacja hp_awaria).
+  #        on = ktores napiecie < prog albo encje (napiecia / falownik) niedostepne. Brak wszystkich encji = off.
+  # v1.54: encje z input_text.hp_awaria_napiecia (lista po przecinku) i hp_awaria_falownik ("-" = bez falownika),
+  #        prog z input_number.hp_awaria_prog. Puste / 0 = domyslne z EMS (ecobss_siec_napiecie_l1..3, ecobss_falownik_stan_pracy, 180 V).
   - binary_sensor:
       - name: "HP awaria pradu siec"
         unique_id: hp_awaria_pradu_siec
         icon: mdi:transmission-tower-off
         state: >
-          {% set v = ['sensor.ecobss_siec_napiecie_l1', 'sensor.ecobss_siec_napiecie_l2', 'sensor.ecobss_siec_napiecie_l3'] %}
-          {% set ex = expand(v + ['sensor.ecobss_falownik_stan_pracy']) | list %}
+          {% set raw = states('input_text.hp_awaria_napiecia') %}
+          {% set v = (raw.split(',') if raw not in ['', 'unknown', 'unavailable'] else ['sensor.ecobss_siec_napiecie_l1', 'sensor.ecobss_siec_napiecie_l2', 'sensor.ecobss_siec_napiecie_l3']) | map('trim') | select('match', '^[a-z_]+[.]') | list %}
+          {% set f = states('input_text.hp_awaria_falownik') | trim %}
+          {% if f in ['', 'unknown', 'unavailable'] %}{% set f = 'sensor.ecobss_falownik_stan_pracy' %}{% endif %}
+          {% set fl = [f] if f is match('^[a-z_]+[.]') else [] %}
+          {% set p = states('input_number.hp_awaria_prog') | float(0) %}{% if p <= 0 %}{% set p = 180 %}{% endif %}
+          {% set ex = expand(v + fl) | list %}
           {% if ex | count == 0 %}false{% else %}
-          {% set nisko = ex | selectattr('entity_id', 'in', v) | map(attribute='state') | select('is_number') | map('float') | select('lt', 180) | list | count %}
+          {% set nisko = ex | selectattr('entity_id', 'in', v) | map(attribute='state') | select('is_number') | map('float') | select('lt', p) | list | count %}
           {% set brak = ex | selectattr('state', 'in', ['unavailable', 'unknown']) | list | count %}
           {{ nisko > 0 or brak > 0 }}{% endif %}
+      # v1.54: tania strefa dla powrotu po awarii: encja z input_text.hp_awaria_tania (puste = binary_sensor.ems_g12_tania_strefa);
+      #        gdy wybrana encja nie ma stanu on/off -> binary_sensor.hp_g12_tania_strefa (pakiet)
+      - name: "HP awaria tania strefa"
+        unique_id: hp_awaria_tania_strefa
+        icon: mdi:cash-clock
+        state: >
+          {% set e = states('input_text.hp_awaria_tania') | trim %}
+          {% if e in ['', 'unknown', 'unavailable'] %}{% set e = 'binary_sensor.ems_g12_tania_strefa' %}{% endif %}
+          {% if states(e) in ['on', 'off'] %}{{ is_state(e, 'on') }}{% else %}{{ is_state('binary_sensor.hp_g12_tania_strefa', 'on') }}{% endif %}
 
 utility_meter:
   hp_cieplo_co_dzis:
@@ -594,6 +611,21 @@ input_datetime:
     icon: mdi:weather-sunset-up
 
 input_number:
+  # v1.54: awaria pradu - prog napiecia i opoznienie (0 = domyslne 180 V / 30 s; karta wpisuje je przy pierwszym uruchomieniu)
+  hp_awaria_prog:
+    name: "HP awaria pradu: prog napiecia"
+    min: 0
+    max: 260
+    step: 5
+    mode: box
+    unit_of_measurement: "V"
+  hp_awaria_opoznienie:
+    name: "HP awaria pradu: opoznienie"
+    min: 0
+    max: 600
+    step: 5
+    mode: box
+    unit_of_measurement: "s"
   # v1.27: maks. czas luksusu jednorazowego z wstrzymanym CO (Reczny), potem powrot do Auto. Karta wpisuje 60 przy pierwszym uruchomieniu.
   hp_cwu_lux_max:
     name: "HP CWU: maks. czas luksusu (CO wstrzymane)"
@@ -669,12 +701,28 @@ input_text:
     name: "HP awaria pradu: stan"
     max: 20
   # v1.53: stan pompy sprzed awarii: tryb;ogrzewanie;grzalka;produkcja CWU;cyrk. praca;cyrk. postoj
+  # v1.54: wartosci encji z listy hp_awaria_akcje w tej samej kolejnosci (max 255 znakow)
   hp_awaria_zapis:
     name: "HP awaria pradu: zapis stanu pompy"
-    max: 100
+    max: 255
   # v1.53: ostatnia awaria (opis dla karty)
   hp_awaria_info:
     name: "HP awaria pradu: ostatnia"
+    max: 255
+  # v1.54: encje awarii ustawiane na karcie (puste = domyslne z EMS)
+  hp_awaria_napiecia:
+    name: "HP awaria pradu: encje napiec (po przecinku)"
+    max: 255
+  hp_awaria_falownik:
+    name: "HP awaria pradu: encja falownika (- = brak)"
+    max: 100
+  hp_awaria_tania:
+    name: "HP awaria pradu: encja taniej strefy"
+    max: 100
+  # v1.54: co wylaczyc w awarii: "encja=wartosc;encja=wartosc" (puste = domyslna lista jak w v1.53). Ustawiane na karcie.
+  #        Skrot: ".~" = ".hydrolution_" (np. switch.~grzalka_dozwolona=off), zeby zmiescic sie w 255 znakach.
+  hp_awaria_akcje:
+    name: "HP awaria pradu: co blokowac"
     max: 255
   # v1.27: trwa luksus jednorazowy z wstrzymanym CO: "" = nie, "auto" = z automatyzacji G12, "przycisk" = przycisk CWU
   hp_cwu_boost:
@@ -1694,15 +1742,17 @@ automation:
             data: {value: "{{ stan }}"}
 
   # 12) v1.53 Awaria pradu (zakladka Harmonogram, domyslnie WYLACZONA: input_boolean.hp_awaria_wl).
-  #     Awaria = napiecie sieci < 180 V na dowolnej fazie (sensor.ecobss_siec_napiecie_l1/l2/l3 z EMS/falownika)
-  #     albo encje falownika ecobss niedostepne, przez 30 s (binary_sensor.hp_awaria_pradu_siec).
-  #     Przy awarii: zapamietuje stan pompy (input_text.hp_awaria_zapis), pompa w tryb Reczny, ogrzewanie wyl., grzalka wyl.,
-  #     produkcja CWU wyl., cyrkulacja 1/60, ESP v5.9 dostaje "Awaria pradu (z HA)" (usypia swoje bezpieczniki i plan offline).
+  #     Awaria = binary_sensor.hp_awaria_pradu_siec (napiecie < prog albo encje niedostepne) przez opoznienie (domyslnie 30 s).
+  #     v1.54: encje, prog i opoznienie z karty (input_text hp_awaria_napiecia/falownik/tania, input_number hp_awaria_prog/opoznienie);
+  #     tania strefa z binary_sensor.hp_awaria_tania_strefa (domyslnie binary_sensor.ems_g12_tania_strefa).
+  #     v1.54: CO blokowac = lista z karty input_text.hp_awaria_akcje "encja=wartosc;encja=wartosc" (puste = domyslna:
+  #     tryb pracy Reczny, ogrzewanie wyl., grzalka wyl., produkcja CWU wyl., cyrkulacja 1/60). Obsluga: select/input_select (opcja),
+  #     switch/input_boolean/light/fan itp. (on/off), number/input_number (liczba). Blokuje w kolejnosci listy, przywraca od konca.
+  #     Stan sprzed awarii (wartosci tych encji w kolejnosci listy) zapisywany co minute w input_text.hp_awaria_zapis.
   #     Automatyzacje karty (plan/auto CO, CWU, cyrkulacja, grzalka, podgrzanie) czekaja (warunek na hp_awaria_stan).
-  #     Pompa wraca z pradem -> HA od razu znowu ja blokuje (co minute + gdy ESP pompy wraca online).
-  #     Powrot: siec OK przez 5 min -> czeka na tania strefe G12 (binary_sensor.hp_g12_tania_strefa, z EMS),
-  #     chyba ze wlaczone hp_awaria_bez_taniej. Potem przywraca zapisany stan. Wylaczenie funkcji w trakcie = przywraca od razu.
-  #     Karta: przycisk "Przywroc teraz" ustawia hp_awaria_stan = "przywroc".
+  #     ESP v5.9 dostaje switch.hydrolution_awaria_pradu_z_ha (usypia swoje bezpieczniki i plan offline).
+  #     Powrot: siec OK przez 5 min -> czeka na tania strefe (chyba ze hp_awaria_bez_taniej) -> przywraca.
+  #     Wylaczenie funkcji w trakcie albo przycisk "Przywroc teraz" (hp_awaria_stan = "przywroc") = przywraca od razu.
   - id: hp_awaria
     alias: "HP awaria pradu: blokada pompy i powrot w taniej strefie"
     mode: queued
@@ -1712,7 +1762,7 @@ automation:
       - trigger: state
         entity_id: binary_sensor.hp_awaria_pradu_siec
         to: "on"
-        for: {seconds: 30}
+        for: {seconds: "{{ states('input_number.hp_awaria_opoznienie') | int(0) if states('input_number.hp_awaria_opoznienie') | int(0) > 0 else 30 }}"}
         id: start
       - trigger: state
         entity_id: binary_sensor.hp_awaria_pradu_siec
@@ -1720,7 +1770,7 @@ automation:
         for: {minutes: 5}
         id: powrot
       - trigger: state
-        entity_id: binary_sensor.hp_g12_tania_strefa
+        entity_id: binary_sensor.hp_awaria_tania_strefa
         to: "on"
         id: powrot
       - trigger: state
@@ -1748,13 +1798,22 @@ automation:
       blok: "{{ stan in ['awaria', 'czekam'] }}"
       wl: "{{ is_state('input_boolean.hp_awaria_wl', 'on') }}"
       siec_ok: "{{ is_state('binary_sensor.hp_awaria_pradu_siec', 'off') and (as_timestamp(now()) - as_timestamp(states.binary_sensor.hp_awaria_pradu_siec.last_changed, 0)) >= 290 if states.binary_sensor.hp_awaria_pradu_siec is not none else false }}"
-      tania: "{{ is_state('binary_sensor.hp_g12_tania_strefa', 'on') or is_state('input_boolean.hp_awaria_bez_taniej', 'on') }}"
-      pompa: "{{ has_value('select.hydrolution_tryb_pracy') }}"
+      tania: "{{ is_state('binary_sensor.hp_awaria_tania_strefa', 'on') or is_state('input_boolean.hp_awaria_bez_taniej', 'on') }}"
+      akcje: >-
+        {%- set raw = states('input_text.hp_awaria_akcje') | replace('.~', '.hydrolution_') -%}
+        {%- if raw in ['', 'unknown', 'unavailable'] -%}
+        {%- set raw = 'select.hydrolution_tryb_pracy=Reczny;switch.hydrolution_ogrzewanie_dozwolone=off;switch.hydrolution_grzalka_dozwolona=off;switch.hydrolution_produkcja_cwu=off;number.hydrolution_cyrkulacja_cwu_czas_pracy=1;number.hydrolution_cyrkulacja_cwu_czas_postoju=60' -%}
+        {%- endif -%}
+        {%- set ns = namespace(o=[]) -%}
+        {%- for p in raw.split(';') -%}{%- set kv = p.split('=') -%}
+        {%- if kv | count == 2 and (kv[0] | trim) is match('^[a-z_]+[.][a-z0-9_]+$') and (kv[1] | trim) != '' -%}
+        {%- set ns.o = ns.o + [{'e': kv[0] | trim, 'v': kv[1] | trim}] -%}{%- endif -%}{%- endfor -%}
+        {{ ns.o }}
+      pompa: "{{ akcje | count > 0 and akcje | map(attribute='e') | select('has_value') | list | count == akcje | count }}"
       zapis: "{{ states('input_text.hp_awaria_zapis') }}"
       teraz: >-
-        {{ [states('select.hydrolution_tryb_pracy'), states('switch.hydrolution_ogrzewanie_dozwolone'), states('switch.hydrolution_grzalka_dozwolona'),
-            states('switch.hydrolution_produkcja_cwu'), states('number.hydrolution_cyrkulacja_cwu_czas_pracy') | int(60),
-            states('number.hydrolution_cyrkulacja_cwu_czas_postoju') | int(1)] | join(';') }}
+        {%- set ns = namespace(o=[]) -%}{%- for a in akcje -%}{%- set ns.o = ns.o + [states(a.e)] -%}{%- endfor -%}
+        {{ ns.o | join(';') }}
       przywracaj: >-
         {{ blok and (trigger.id == 'przywroc' or (trigger.id == 'wl' and not wl)
            or (trigger.id in ['powrot', 'pilnuj'] and siec_ok and tania)) }}
@@ -1768,34 +1827,51 @@ automation:
               - action: input_text.set_value
                 target: {entity_id: input_text.hp_awaria_stan}
                 data: {value: "przywracam"}
-              - wait_template: "{{ has_value('select.hydrolution_tryb_pracy') }}"
+              - wait_template: "{{ akcje | map(attribute='e') | select('has_value') | list | count == akcje | count }}"
                 timeout: {minutes: 10}
               - variables:
-                  z: "{{ (zapis.split(';') if zapis.count(';') == 5 else ['Auto', 'on', 'on', 'on', '60', '1']) }}"
+                  # zapis pasuje do listy (tyle samo pozycji) -> wartosci sprzed awarii; inaczej rozsadne domyslne
+                  z: "{{ zapis.split(';') if zapis not in ['', 'unknown', 'unavailable'] and zapis.split(';') | count == akcje | count else [] }}"
+                  wroc: >-
+                    {%- set ns = namespace(o=[]) -%}
+                    {%- for a in akcje -%}
+                    {%- set d = a.e.split('.')[0] -%}
+                    {%- if z | count == akcje | count -%}{%- set w = z[loop.index0] -%}
+                    {%- elif a.e == 'select.hydrolution_tryb_pracy' -%}{%- set w = 'Auto' -%}
+                    {%- elif a.e == 'number.hydrolution_cyrkulacja_cwu_czas_pracy' -%}{%- set w = '60' -%}
+                    {%- elif a.e == 'number.hydrolution_cyrkulacja_cwu_czas_postoju' -%}{%- set w = '1' -%}
+                    {%- elif a.v in ['on', 'off'] -%}{%- set w = 'off' if a.v == 'on' else 'on' -%}
+                    {%- else -%}{%- set w = '' -%}{%- endif -%}
+                    {%- if w not in ['', 'unknown', 'unavailable'] -%}{%- set ns.o = [{'e': a.e, 'v': w}] + ns.o -%}{%- endif -%}
+                    {%- endfor -%}
+                    {{ ns.o }}
               - action: switch.turn_off
                 target: {entity_id: switch.hydrolution_awaria_pradu_z_ha}
                 continue_on_error: true
-              - action: "switch.turn_{{ 'on' if z[1] == 'on' else 'off' }}"
-                target: {entity_id: switch.hydrolution_ogrzewanie_dozwolone}
-                continue_on_error: true
-              - action: "switch.turn_{{ 'on' if z[2] == 'on' else 'off' }}"
-                target: {entity_id: switch.hydrolution_grzalka_dozwolona}
-                continue_on_error: true
-              - action: "switch.turn_{{ 'on' if z[3] == 'on' else 'off' }}"
-                target: {entity_id: switch.hydrolution_produkcja_cwu}
-                continue_on_error: true
-              - action: number.set_value
-                target: {entity_id: number.hydrolution_cyrkulacja_cwu_czas_pracy}
-                data: {value: "{{ z[4] | int(60) }}"}
-                continue_on_error: true
-              - action: number.set_value
-                target: {entity_id: number.hydrolution_cyrkulacja_cwu_czas_postoju}
-                data: {value: "{{ z[5] | int(1) }}"}
-                continue_on_error: true
-              - action: select.select_option
-                target: {entity_id: select.hydrolution_tryb_pracy}
-                data: {option: "{{ z[0] if z[0] in ['Auto', 'Reczny', 'Tylko grzalka'] else 'Auto' }}"}
-                continue_on_error: true
+              - repeat:
+                  for_each: "{{ wroc }}"
+                  sequence:
+                    - variables:
+                        d: "{{ repeat.item.e.split('.')[0] }}"
+                    - choose:
+                        - conditions: "{{ d in ['select', 'input_select'] }}"
+                          sequence:
+                            - action: "{{ d }}.select_option"
+                              target: {entity_id: "{{ repeat.item.e }}"}
+                              data: {option: "{{ repeat.item.v }}"}
+                              continue_on_error: true
+                        - conditions: "{{ d in ['number', 'input_number'] }}"
+                          sequence:
+                            - action: "{{ d }}.set_value"
+                              target: {entity_id: "{{ repeat.item.e }}"}
+                              data: {value: "{{ repeat.item.v | float(0) }}"}
+                              continue_on_error: true
+                        - conditions: "{{ repeat.item.v in ['on', 'off'] }}"
+                          sequence:
+                            - action: "homeassistant.turn_{{ repeat.item.v }}"
+                              target: {entity_id: "{{ repeat.item.e }}"}
+                              continue_on_error: true
+                    - delay: {seconds: 2}
               - action: input_text.set_value
                 target: {entity_id: input_text.hp_awaria_stan}
                 data: {value: ""}
@@ -1804,13 +1880,22 @@ automation:
                 data:
                   value: >-
                     {{ ((states('input_text.hp_awaria_info').split(' | przywrocono')[0])[:150] ~ ' | przywrocono ' ~ now().strftime('%d.%m %H:%M')
-                       ~ (' (przycisk)' if trigger.id == 'przywroc' else ' (funkcja wylaczona)' if trigger.id == 'wl' else ' (siec OK, tania strefa)' if is_state('binary_sensor.hp_g12_tania_strefa', 'on') else ' (siec OK)')
-                       ~ ': ' ~ z[0] ~ ', CO ' ~ z[1] ~ ', cyrk ' ~ z[4] ~ '/' ~ z[5])[:255] }}
+                       ~ (' (przycisk)' if trigger.id == 'przywroc' else ' (funkcja wylaczona)' if trigger.id == 'wl' else ' (siec OK, tania strefa)' if is_state('binary_sensor.hp_awaria_tania_strefa', 'on') else ' (siec OK)')
+                       ~ (': ' ~ (z | join(';')) if z | count > 0 else ': bez zapisu, domyslne'))[:255] }}
           # B) poczatek awarii
           - conditions:
               - condition: template
                 value_template: "{{ trigger.id == 'start' and wl and not blok and is_state('binary_sensor.hp_awaria_pradu_siec', 'on') }}"
             sequence:
+              - variables:
+                  opis: >-
+                    {%- set raw = states('input_text.hp_awaria_napiecia') -%}
+                    {%- set v = (raw.split(',') if raw not in ['', 'unknown', 'unavailable'] else ['sensor.ecobss_siec_napiecie_l1', 'sensor.ecobss_siec_napiecie_l2', 'sensor.ecobss_siec_napiecie_l3']) | map('trim') | select('match', '^[a-z_]+[.]') | list -%}
+                    {%- set f = states('input_text.hp_awaria_falownik') | trim -%}
+                    {%- if f in ['', 'unknown', 'unavailable'] -%}{%- set f = 'sensor.ecobss_falownik_stan_pracy' -%}{%- endif -%}
+                    {%- set ns = namespace(o=[]) -%}
+                    {%- for e in v -%}{%- set ns.o = ns.o + [(state_attr(e, 'friendly_name') or e)[-12:] ~ ' ' ~ states(e)] -%}{%- endfor -%}
+                    {{ ns.o | join(', ') ~ (', falownik ' ~ states(f) if f is match('^[a-z_]+[.]') else '') }}
               - action: input_text.set_value
                 target: {entity_id: input_text.hp_awaria_stan}
                 data: {value: "awaria"}
@@ -1818,8 +1903,8 @@ automation:
                 target: {entity_id: input_text.hp_awaria_info}
                 data:
                   value: >-
-                    {{ ('Awaria od ' ~ now().strftime('%d.%m %H:%M') ~ ': ' ~ 'L1 ' ~ states('sensor.ecobss_siec_napiecie_l1') ~ ' V, L2 ' ~ states('sensor.ecobss_siec_napiecie_l2') ~ ' V, L3 ' ~ states('sensor.ecobss_siec_napiecie_l3') ~ ' V, falownik ' ~ states('sensor.ecobss_falownik_stan_pracy')
-                       ~ (', zapisano ' ~ zapis if zapis.count(';') == 5 else ', brak zapisu - po awarii Auto'))[:255] }}
+                    {{ ('Awaria od ' ~ now().strftime('%d.%m %H:%M') ~ ': ' ~ opis
+                       ~ (', zapisano ' ~ zapis if zapis not in ['', 'unknown', 'unavailable'] and zapis.split(';') | count == akcje | count else ', brak zapisu - po awarii domyslne'))[:255] }}
           # C) siec wrocila, ale jest droga strefa -> czekamy
           - conditions:
               - condition: template
@@ -1831,7 +1916,7 @@ automation:
               - action: input_text.set_value
                 target: {entity_id: input_text.hp_awaria_info}
                 data: {value: "{{ (states('input_text.hp_awaria_info')[:150] ~ ' | siec wrocila ' ~ now().strftime('%H:%M') ~ ', czekam na tania strefe')[:255] }}"}
-          # D) bez awarii: co minute zapamietaj normalny stan pompy (nie w trakcie luksusu z wstrzymanym CO)
+          # D) bez awarii: co minute zapamietaj normalny stan encji z listy (nie w trakcie luksusu z wstrzymanym CO)
           #    "przywracam" zostalo po przerwanym przywracaniu (np. restart HA) -> koniec blokady
           - conditions:
               - condition: template
@@ -1846,12 +1931,12 @@ automation:
                     data: {value: ""}
               - if:
                   - condition: template
-                    value_template: "{{ pompa and teraz != zapis and states('input_text.hp_cwu_boost') in ['', 'unknown', 'unavailable'] }}"
+                    value_template: "{{ pompa and teraz != zapis and teraz | length <= 255 and states('input_text.hp_cwu_boost') in ['', 'unknown', 'unavailable'] }}"
                 then:
                   - action: input_text.set_value
                     target: {entity_id: input_text.hp_awaria_zapis}
                     data: {value: "{{ teraz }}"}
-      # w awarii (takze zaraz po starcie) pilnuj blokady: zapisuje tylko roznice
+      # w awarii (takze zaraz po starcie) pilnuj blokady wg listy: zapisuje tylko roznice, w kolejnosci listy
       - if:
           - condition: template
             value_template: "{{ states('input_text.hp_awaria_stan') in ['awaria', 'czekam'] }}"
@@ -1863,45 +1948,28 @@ automation:
               - action: switch.turn_on
                 target: {entity_id: switch.hydrolution_awaria_pradu_z_ha}
                 continue_on_error: true
-          - if:
-              - condition: template
-                value_template: "{{ has_value('select.hydrolution_tryb_pracy') and states('select.hydrolution_tryb_pracy') != 'Reczny' }}"
-            then:
-              - action: select.select_option
-                target: {entity_id: select.hydrolution_tryb_pracy}
-                data: {option: "Reczny"}
-                continue_on_error: true
-              - delay: {seconds: 5}
-          - if:
-              - condition: template
-                value_template: "{{ is_state('switch.hydrolution_ogrzewanie_dozwolone', 'on') }}"
-            then:
-              - action: switch.turn_off
-                target: {entity_id: switch.hydrolution_ogrzewanie_dozwolone}
-                continue_on_error: true
-          - if:
-              - condition: template
-                value_template: "{{ is_state('switch.hydrolution_grzalka_dozwolona', 'on') }}"
-            then:
-              - action: switch.turn_off
-                target: {entity_id: switch.hydrolution_grzalka_dozwolona}
-                continue_on_error: true
-          - if:
-              - condition: template
-                value_template: "{{ is_state('switch.hydrolution_produkcja_cwu', 'on') }}"
-            then:
-              - action: switch.turn_off
-                target: {entity_id: switch.hydrolution_produkcja_cwu}
-                continue_on_error: true
-          - if:
-              - condition: template
-                value_template: "{{ has_value('number.hydrolution_cyrkulacja_cwu_czas_pracy') and (states('number.hydrolution_cyrkulacja_cwu_czas_pracy') | float(0) != 1 or states('number.hydrolution_cyrkulacja_cwu_czas_postoju') | float(0) != 60) }}"
-            then:
-              - action: number.set_value
-                target: {entity_id: number.hydrolution_cyrkulacja_cwu_czas_pracy}
-                data: {value: 1}
-                continue_on_error: true
-              - action: number.set_value
-                target: {entity_id: number.hydrolution_cyrkulacja_cwu_czas_postoju}
-                data: {value: 60}
-                continue_on_error: true
+          - repeat:
+              for_each: "{{ akcje }}"
+              sequence:
+                - variables:
+                    d: "{{ repeat.item.e.split('.')[0] }}"
+                    s: "{{ states(repeat.item.e) }}"
+                - choose:
+                    - conditions: "{{ has_value(repeat.item.e) and d in ['select', 'input_select'] and s != repeat.item.v }}"
+                      sequence:
+                        - action: "{{ d }}.select_option"
+                          target: {entity_id: "{{ repeat.item.e }}"}
+                          data: {option: "{{ repeat.item.v }}"}
+                          continue_on_error: true
+                        - delay: {seconds: 5}
+                    - conditions: "{{ has_value(repeat.item.e) and d in ['number', 'input_number'] and (s | float(-9999)) != (repeat.item.v | float(0)) }}"
+                      sequence:
+                        - action: "{{ d }}.set_value"
+                          target: {entity_id: "{{ repeat.item.e }}"}
+                          data: {value: "{{ repeat.item.v | float(0) }}"}
+                          continue_on_error: true
+                    - conditions: "{{ has_value(repeat.item.e) and d not in ['select', 'input_select', 'number', 'input_number'] and repeat.item.v in ['on', 'off'] and s != repeat.item.v }}"
+                      sequence:
+                        - action: "homeassistant.turn_{{ repeat.item.v }}"
+                          target: {entity_id: "{{ repeat.item.e }}"}
+                          continue_on_error: true

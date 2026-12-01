@@ -355,6 +355,17 @@ Blok **„Awaria prądu”** na górze zakładki Harmonogram. **Domyślnie wył�
 - **Powrót:** sieć OK przez 5 min, potem czeka na tanią strefę G12 (`binary_sensor.hp_g12_tania_strefa`, która bierze strefę z EMS), chyba że odznaczysz „po powrocie prądu czekaj na tanią strefę”. Potem wraca tryb sprzed awarii (`input_text.hp_awaria_zapis`, zapisywany co minutę, gdy nie ma awarii). Przycisk **Przywróć teraz** i wyłączenie funkcji przywracają od razu.
 - Na SMO40 „Produkcja CWU” (47387) może nic nie robić (nigdy nie było potwierdzone). Wtedy pompa w trybie Ręcznym może dalej grzać CWU po powrocie prądu.
 
+## v1.54: awaria prądu po swojemu (pakiet 1.54)
+
+W bloku „Awaria prądu” jest przycisk **⚙ Ustawienia**:
+- **Napięcia faz:** lista encji (domyślnie `sensor.ecobss_siec_napiecie_l1/l2/l3` z EMS). Możesz dodawać kolejne i usuwać. „Domyślne (EMS)” wraca do L1–L3.
+- **Falownik:** encja, której niedostępność znaczy awarię (domyślnie `sensor.ecobss_falownik_stan_pracy`). Wpisz `-`, jeśli nie ma być sprawdzana.
+- **Tania strefa:** encja `on`/`off` (domyślnie `binary_sensor.ems_g12_tania_strefa`). Gdy jej nie ma, karta bierze strefę G12 z pakietu.
+- **Próg napięcia** (domyślnie 180 V) i **opóźnienie** (domyślnie 30 s).
+- **Co blokować:** Twoja lista „encja → wartość” (przełączniki on/off, selecty z opcją, liczby), do dodawania i usuwania. Domyślnie jak w v1.53: tryb pracy Ręczny, ogrzewanie wył., grzałka wył., produkcja CWU wył., cyrkulacja 1/60. Blokuje z góry na dół, po awarii przywraca od dołu wartości sprzed awarii. Lista mieści się w 255 znakach (`hydrolution_` jest zapisywane skrótem `~`).
+
+Wszystko siedzi w pomocnikach `input_text.hp_awaria_napiecia`, `hp_awaria_falownik`, `hp_awaria_tania`, `hp_awaria_akcje`, `input_number.hp_awaria_prog`, `hp_awaria_opoznienie`. Puste = domyślne. Tania strefa do powrotu: `binary_sensor.hp_awaria_tania_strefa`.
+
 ## Powiązane repo
 
 - [ems](https://github.com/voltronicpl/ems) – EMS falownika. Daje strefę G12 dla pakietu (`binary_sensor.ems_g12_tania_strefa`) i uczy się zużycia pompy (Ustawienia → Historia do nauki → Pompa ciepła).
