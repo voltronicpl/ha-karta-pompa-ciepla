@@ -11,7 +11,7 @@
 (() => {
 const VERSION = '__VERSION__';
 // v1.22: wersja pakietu HA (packages/hydrolution_karta.yaml), ktorej oczekuje karta
-const PKG_VER = '1.49';
+const PKG_VER = '1.53';
 const PKG_YAML = __PKGYAML__;   // v1.41: pelna tresc pakietu YAML tej wersji (naprawa starego pliku przez File editor)
 // v1.35: krzywa fabryczna P1..P7 (stala, z pompy 22.11.2026; nie da sie jej zmienic ani zapisac, tylko przywolac)
 const KRZ_FAB = [40, 30, 29, 28, 25, 18, 5];
@@ -36,6 +36,7 @@ const POP_CSS = '.el.ok{border-radius:8px;animation:hpok 1.5s ease-out}' +
   '#sch .tabs{display:flex;flex-wrap:wrap;gap:.5em;margin-bottom:1em}#sch .tab{display:flex;align-items:center;gap:.5em}' +
   '#sch .tab.on{background:linear-gradient(180deg,#2b8cf2,#1260bf);border-color:#6ec1ff;font-weight:600}' +
   '#sch .dot{width:.7em;height:.7em;border-radius:50%;background:#59626d}#sch .dot.a{background:#43d343;box-shadow:0 0 6px #43d343}#sch .dot.w{background:#ffb300;box-shadow:0 0 6px #ffb300}' +
+  '#sch .aw{margin:0 0 1em;padding:.6em 1em;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.14)}#sch .aw.al{background:rgba(255,60,40,.16);border-color:rgba(255,90,70,.75)}#sch .aw .lh{margin:0 0 .3em}#sch .aw .v{opacity:.85}#sch .aw label{cursor:pointer}#sch .aw small{display:block;opacity:.7;margin-top:.25em}#sch .aw .wn2{color:#ffd9a0}' +
   '#sch .warn{margin:0 0 1em;padding:.7em 1em;border-radius:8px;background:rgba(255,160,0,.15);border:1px solid rgba(255,180,0,.6);color:#ffd9a0}' +
   '#sch .info{margin:0 0 1em;padding:.7em 1em;border-radius:8px;background:rgba(41,182,246,.12);border:1px solid rgba(41,182,246,.45)}' +
   '#sch .lh{display:flex;flex-wrap:wrap;align-items:center;gap:.6em 1.6em;margin-bottom:.8em}#sch .lh .ds{opacity:.8;flex:1 1 22em}' +
@@ -384,7 +385,10 @@ class HaKartaPompaCiepla extends HTMLElement {
     ids.push(E.sch_n, E.sch_hw);
     // v1.39: znacznik ESP + linia "teraz" (tryb CWU w pompie, cyrkulacja, obecnosc)
     ids.push(E.esp_plan, E.esp_cwu, E.esp_cyrk, E.esp_noc, E.esp_grz, E.esp_stat, E.cwu_plan, E.cyrk_plan, E.hwmode, E.hwc_run, E.hwc_still, 'input_text.hp_obecnosc_encje', E.g12_tania, E.cwu_boost); this._obecIds().forEach((i) => ids.push(i));
-    const sig = ids.map((i) => (st[i] ? st[i].state + (st[i].attributes && st[i].attributes.next_event || '') : '?')).join('|');
+    // v1.53: awaria pradu (napiecia zaokraglone do 5 V, zeby nie przerysowywac co odczyt)
+    ids.push(E.aw_wl, E.aw_tn, E.aw_stan, E.aw_info, E.aw_siec, E.aw_fal, E.esp_aw, E.g12_do);
+    const sig = ids.map((i) => (st[i] ? st[i].state + (st[i].attributes && st[i].attributes.next_event || '') : '?')).join('|') +
+      '|' + [E.aw_v1, E.aw_v2, E.aw_v3].map((i) => { const v = st[i] ? parseFloat(st[i].state) : NaN; return isNaN(v) ? (st[i] ? st[i].state : '?') : Math.round(v / 5); }).join(',');
     const busy = S.drag || (this._schEl.shadowRoot ? false : false) || (this._root && this._root.activeElement && this._schEl.contains(this._root.activeElement));
     if (sig !== S.sig && !busy) { S.sig = sig; this._schRender(true); }
   }
@@ -398,6 +402,7 @@ class HaKartaPompaCiepla extends HTMLElement {
     const missing = lanes.filter((l) => !st[l.sch]);
     const espOn = (st[E.sch_n] && st[E.sch_n].state === 'on') || (st[E.sch_hw] && st[E.sch_hw].state === 'on');
     let h = '<div class="sh"><div class="sht">Harmonogram<small>tydzień, wszystko robi Home Assistant</small></div>';
+    h += this._awHtml(esc);
     // v1.40: info o planie w ESP przeniesione do zakladki Diagnostyka
     if (espOn) h += '<div class="warn">⚠ Na ESP jest włączony własny harmonogram („Harmonogram nocny / CWU aktywny”). Planem ma rządzić Home Assistant, więc wyłącz go, bo będą się gryźć. <button data-a="more" data-e="' + (st[E.sch_n] && st[E.sch_n].state === 'on' ? E.sch_n : E.sch_hw) + '">Pokaż przełącznik</button></div>';
     const coBtn = '<button class="tab' + (S.lane === 'co' ? ' on' : '') + '" data-a="lane" data-k="co" title="Tylko podgląd: kiedy pompa pracowała w trybie CO"><span class="dot"></span>Tryb CO</button>';
@@ -471,6 +476,30 @@ class HaKartaPompaCiepla extends HTMLElement {
       '<button data-a="undo"' + (dirty ? '' : ' disabled') + '>Cofnij zmiany</button><button class="sv" data-a="save"' + (dirty ? '' : ' disabled') + '>Zapisz harmonogram</button></div></div>';
     el.innerHTML = h;
   }
+  // v1.53: awaria pradu - blok na gorze zakladki Harmonogram (pakiet 1.53 robi cala robote, karta tylko pokazuje i przelacza)
+  _awHtml(esc) {
+    const st = this._hass.states, E = this._E, s = (i) => (st[i] ? st[i].state : undefined);
+    if (!st[E.aw_wl]) return '<div class="aw"><div class="lh"><b>Awaria prądu</b><span class="ds">brak encji <code>' + E.aw_wl + '</code>: zaktualizuj pakiet do ' + PKG_VER + '</span></div></div>';
+    const on = s(E.aw_wl) === 'on', stan = s(E.aw_stan) || '', blok = stan === 'awaria' || stan === 'czekam';
+    const czeka = s(E.aw_tn) !== 'on', siec = s(E.aw_siec) === 'on';
+    const V = [E.aw_v1, E.aw_v2, E.aw_v3].map((i, k) => { const v = st[i] ? parseFloat(st[i].state) : NaN; return 'L' + (k + 1) + ' ' + (isNaN(v) ? (st[i] ? esc(st[i].state) : '–') : '<b' + (v < 180 ? ' style="color:#ff6b5a"' : '') + '>' + Math.round(v) + '</b>') + ' V'; }).join(' · ');
+    const ems = [E.aw_v1, E.aw_v2, E.aw_v3, E.aw_fal].some((i) => st[i]);
+    const doT = Number(s(E.g12_do));
+    let t;
+    if (stan === 'awaria') t = '⚠ AWARIA: pompa zablokowana (Ręczny, bez CO, CWU, grzałki i cyrkulacji), harmonogramy wstrzymane';
+    else if (stan === 'czekam') t = 'Prąd wrócił, czekam na tanią strefę' + (doT > 0 ? ' (za ' + (doT >= 60 ? Math.floor(doT / 60) + ' h ' : '') + (doT % 60) + ' min)' : '') + '. Pompa dalej zablokowana.';
+    else if (stan === 'przywroc' || stan === 'przywracam') t = 'Przywracam pompę…';
+    else if (!on) t = 'Wyłączone';
+    else t = siec ? 'Brak sieci, po 30 s blokuję pompę' : 'Czuwa';
+    let h = '<div class="aw' + (blok ? ' al' : '') + '"><div class="lh"><button class="tg' + (on ? ' on' : '') + '" data-a="awwl" title="Włącz / wyłącz funkcję awarii prądu"><i></i></button><b>Awaria prądu</b><span>' + esc(t) + '</span>' +
+      (blok ? '<button data-a="awnow" title="Zdejmij blokadę i przywróć tryb pompy sprzed awarii">Przywróć teraz</button>' : '') + '</div>';
+    h += '<div class="v">Sieć: ' + (ems ? V + ' · falownik: ' + esc(s(E.aw_fal) || '–') : '<span class="wn2">nie widzę encji EMS (<code>' + E.aw_v1 + '</code>…)</span>') +
+      ' &nbsp; <label><input type="checkbox" data-a="awtn"' + (czeka ? ' checked' : '') + (st[E.aw_tn] ? '' : ' disabled') + '> po powrocie prądu czekaj na tanią strefę</label></div>';
+    if (on && !st[E.esp_aw]) h += '<small class="wn2">Brak <code>' + E.esp_aw + '</code>: wgraj ESP v5.9, inaczej ESP po 5 min bez HA sam wróci do Auto i włączy produkcję CWU.</small>';
+    if (s(E.aw_info)) h += '<small>Ostatnio: ' + esc(s(E.aw_info)) + '</small>';
+    h += '<small>Awaria = faza poniżej 180 V albo falownik niedostępny przez 30 s. Powrót = sieć OK przez 5 min' + (czeka ? ' i tania strefa G12' : '') + ', potem tryb sprzed awarii.</small></div>';
+    return h;
+  }
   _schBind() {
     const el = this._schEl, S = () => this._sch;
     if (!el || el._bound) return;
@@ -525,10 +554,13 @@ class HaKartaPompaCiepla extends HTMLElement {
       else if (a === 'undo') { delete S().draft[l.k]; delete S().dirty[l.k]; S().sel = null; S().note = null; this._schRender(); }
       else if (a === 'save') this._schSave(l);
       else if (a === 'en') hass.callService('input_boolean', 'toggle', { entity_id: l.en });
+      else if (a === 'awwl') hass.callService('input_boolean', 'toggle', { entity_id: this._E.aw_wl });
+      else if (a === 'awnow') hass.callService('input_text', 'set_value', { entity_id: this._E.aw_stan, value: 'przywroc' });
       else if (a === 'mk') this._schCreate();
     });
     el.addEventListener('change', (ev) => {
       const t = ev.target, a = t.getAttribute && t.getAttribute('data-a'); if (!a) return;
+      if (a === 'awtn') { this._hass.callService('input_boolean', t.checked ? 'turn_off' : 'turn_on', { entity_id: this._E.aw_tn }); return; }
       const l = lane(), dr = this._schDraft(l), hass = this._hass;
       if (a === 'par') {
         const e = t.getAttribute('data-e');

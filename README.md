@@ -346,6 +346,15 @@ W v1.23 encja tanie strefy powstawała w HA jako `binary_sensor.hp_g12_tania_str
 - **Mało danych:** zamiast „Nic wyraźnego, krzywa trzyma temperaturę” jest „Za mało danych do oceny krzywej”.
 - Nadal nic nie zmienia w pompie: propozycja to tylko wykres, P1–P7 ustawiasz sam.
 
+## v1.53: awaria prądu (pakiet 1.53, ESP v5.9)
+
+Blok **„Awaria prądu”** na górze zakładki Harmonogram. **Domyślnie wyłączony** (`input_boolean.hp_awaria_wl`).
+- **Awaria** = któraś faza sieci poniżej 180 V (`sensor.ecobss_siec_napiecie_l1/l2/l3` z [ems](https://github.com/voltronicpl/ems)) albo encje falownika `ecobss` niedostępne, przez 30 s (`binary_sensor.hp_awaria_pradu_siec`). Bez encji `ecobss` funkcja nic nie robi.
+- **W trakcie awarii:** pompa w trybie **Ręczny**, ogrzewanie wył., grzałka wył., produkcja CWU wył., cyrkulacja 1/60. Automatyzacje karty (obniżenie CO, tryb CWU, CWU wg G12, koniec luksusu, cyrkulacja, grzałka, podgrzanie) czekają. Gdy pompa wraca z prądem, HA od razu znowu ją blokuje (co minutę pilnuje różnic).
+- **ESP v5.9:** HA włącza w nim `switch.hydrolution_awaria_pradu_z_ha`, który usypia „Pilnuj produkcji CWU”, „Bez HA wracaj do Auto” i „Plan offline”. Bez v5.9 ESP po 5 min bez HA sam wraca do Auto.
+- **Powrót:** sieć OK przez 5 min, potem czeka na tanią strefę G12 (`binary_sensor.hp_g12_tania_strefa`, która bierze strefę z EMS), chyba że odznaczysz „po powrocie prądu czekaj na tanią strefę”. Potem wraca tryb sprzed awarii (`input_text.hp_awaria_zapis`, zapisywany co minutę, gdy nie ma awarii). Przycisk **Przywróć teraz** i wyłączenie funkcji przywracają od razu.
+- Na SMO40 „Produkcja CWU” (47387) może nic nie robić (nigdy nie było potwierdzone). Wtedy pompa w trybie Ręcznym może dalej grzać CWU po powrocie prądu.
+
 ## Powiązane repo
 
 - [ems](https://github.com/voltronicpl/ems) – EMS falownika. Daje strefę G12 dla pakietu (`binary_sensor.ems_g12_tania_strefa`) i uczy się zużycia pompy (Ustawienia → Historia do nauki → Pompa ciepła).

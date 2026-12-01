@@ -109,6 +109,18 @@ E = dict(
     reku_t='sensor.nano_one_temperatura_pokojowa',
     reku_co2='sensor.nano_one_co2',
     reku_rh='sensor.nano_one_wilgotnosc',
+    # v1.53: awaria pradu (pakiet 1.53 + EMS: datalogger ecobss; ESP v5.9). Inny prefiks EMS -> nadpisz w entities: (pakiet ma ecobss na sztywno)
+    aw_wl='input_boolean.hp_awaria_wl',
+    aw_tn='input_boolean.hp_awaria_bez_taniej',
+    aw_stan='input_text.hp_awaria_stan',
+    aw_info='input_text.hp_awaria_info',
+    aw_zapis='input_text.hp_awaria_zapis',
+    aw_siec='binary_sensor.hp_awaria_pradu_siec',
+    aw_v1='sensor.ecobss_siec_napiecie_l1',
+    aw_v2='sensor.ecobss_siec_napiecie_l2',
+    aw_v3='sensor.ecobss_siec_napiecie_l3',
+    aw_fal='sensor.ecobss_falownik_stan_pracy',
+    esp_aw='switch.hydrolution_awaria_pradu_z_ha',
 )
 
 # cyrkulacja CWU "wlaczona" = nie jest w stanie praca 1 min / postoj 60 min (brak rejestru wl/wyl w SMO40)
