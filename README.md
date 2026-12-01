@@ -366,6 +366,14 @@ W bloku „Awaria prądu” jest przycisk **⚙ Ustawienia**:
 
 Wszystko siedzi w pomocnikach `input_text.hp_awaria_napiecia`, `hp_awaria_falownik`, `hp_awaria_tania`, `hp_awaria_akcje`, `input_number.hp_awaria_prog`, `hp_awaria_opoznienie`. Puste = domyślne. Tania strefa do powrotu: `binary_sensor.hp_awaria_tania_strefa`.
 
+## v1.55: Wyłącz / Włącz pompę (pakiet 1.55)
+
+- W bloku „Awaria prądu” (zakładka Harmonogram) jest wiersz **Pompa**: **Wyłącz pompę** (z potwierdzeniem „Tak, wyłącz”), **Włącz pompę** i wybór **trybu pracy**.
+- **Wyłącz** = to samo co awaria prądu: zapamiętuje stan, blokuje wg listy „Co blokować”, wstrzymuje harmonogramy karty. Nie wraca sama: tylko przyciskiem **Włącz pompę**, który przywraca zapamiętany stan. Działa też przy wyłączonej funkcji awarii.
+- Na czas blokady (wyłączenie albo awaria) HA wyłącza też bezpieczniki ESP „Pilnuj produkcji CWU”, „Bez HA wracaj do Auto” i „Plan offline” (wcześniej „Pilnuj produkcji CWU” co 10 min włączał z powrotem 47387). Po włączeniu wracają (`input_text.hp_awaria_esp`).
+- W czasie blokady skrypty trybu (Auto / CO / CWU / luksus / urlop) nic nie robią, a w okienku „Priorytet / tryb pracy” zmiany są zablokowane.
+- Lista „Co blokować” sama wypełnia się domyślnym zestawem, gdy jest pusta. Twoje zmiany zostają.
+
 ## Powiązane repo
 
 - [ems](https://github.com/voltronicpl/ems) – EMS falownika. Daje strefę G12 dla pakietu (`binary_sensor.ems_g12_tania_strefa`) i uczy się zużycia pompy (Ustawienia → Historia do nauki → Pompa ciepła).

@@ -7,7 +7,7 @@
 # v1.53: Awaria pradu bierze napiecia sieci z EMS (sensor.ecobss_siec_napiecie_l1..3) i ESP v5.9 (switch.hydrolution_awaria_pradu_z_ha).
 # v1.54: encje awarii (napiecia, falownik, tania strefa), prog i opoznienie ustawiane na karcie (input_text/input_number hp_awaria_*).
 # NAPIECIE ponizej (230 V) - do szacowania mocy elektrycznej z pradu jednostki zewn.
-# WERSJA PAKIETU: 1.54 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
+# WERSJA PAKIETU: 1.55 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
 # zolte ostrzezenie, gdy w HA siedzi starszy pakiet. Po wklejeniu: PELNY restart HA.
 # =====================================================================
 
@@ -423,6 +423,9 @@ script:
     alias: "HP tryb Auto"
     icon: mdi:alpha-a-circle-outline
     sequence:
+      # v1.55: pompa wylaczona (przycisk) albo awaria pradu -> przyciski trybu nic nie robia (najpierw "Wlacz pompe")
+      - condition: template
+        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
       - action: switch.turn_off
         target: {entity_id: switch.hydrolution_tryb_urlopowy}
       - action: select.select_option
@@ -438,6 +441,9 @@ script:
     alias: "HP tryb CO"
     icon: mdi:thermometer-lines
     sequence:
+      # v1.55: pompa wylaczona (przycisk) albo awaria pradu -> przyciski trybu nic nie robia (najpierw "Wlacz pompe")
+      - condition: template
+        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
       - action: switch.turn_off
         target: {entity_id: switch.hydrolution_tryb_urlopowy}
       - action: select.select_option
@@ -455,6 +461,9 @@ script:
     alias: "HP tryb CWU"
     icon: mdi:water-outline
     sequence:
+      # v1.55: pompa wylaczona (przycisk) albo awaria pradu -> przyciski trybu nic nie robia (najpierw "Wlacz pompe")
+      - condition: template
+        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
       - action: switch.turn_off
         target: {entity_id: switch.hydrolution_tryb_urlopowy}
       - action: script.hp_cwu_boost_start
@@ -466,6 +475,9 @@ script:
     fields:
       zrodlo: {description: "auto / przycisk"}
     sequence:
+      # v1.55: pompa wylaczona (przycisk) albo awaria pradu -> przyciski trybu nic nie robia (najpierw "Wlacz pompe")
+      - condition: template
+        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
       - action: select.select_option
         target: {entity_id: select.hydrolution_podgrzanie_cwu_jednorazowe}
         data: {option: "Jednorazowo"}
@@ -484,6 +496,9 @@ script:
     fields:
       przerwij: {description: "true = wylacz tez podgrzanie jednorazowe"}
     sequence:
+      # v1.55: pompa wylaczona (przycisk) albo awaria pradu -> przyciski trybu nic nie robia (najpierw "Wlacz pompe")
+      - condition: template
+        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
       - action: select.select_option
         target: {entity_id: select.hydrolution_tryb_pracy}
         data: {option: "Auto"}
@@ -503,6 +518,9 @@ script:
     alias: "HP tryb Urlop"
     icon: mdi:briefcase-outline
     sequence:
+      # v1.55: pompa wylaczona (przycisk) albo awaria pradu -> przyciski trybu nic nie robia (najpierw "Wlacz pompe")
+      - condition: template
+        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
       - action: switch.turn_on
         target: {entity_id: switch.hydrolution_tryb_urlopowy}
 
@@ -697,6 +715,7 @@ input_number:
 
 input_text:
   # v1.53: awaria pradu: "" = brak, "awaria", "czekam" (prad wrocil, czeka na tania strefe), "przywroc" (przycisk w karcie), "przywracam"
+  # v1.55: "wylacz" (przycisk "Wylacz pompe" w karcie) -> "wylaczona" (blokada jak w awarii, bez samoczynnego powrotu; "Wlacz pompe" = "przywroc")
   hp_awaria_stan:
     name: "HP awaria pradu: stan"
     max: 20
@@ -724,6 +743,10 @@ input_text:
   hp_awaria_akcje:
     name: "HP awaria pradu: co blokowac"
     max: 255
+  # v1.55: ktore bezpieczniki ESP (pilnuj CWU, bez HA Auto, plan offline) HA wylaczylo na czas blokady -> po wlaczeniu wracaja
+  hp_awaria_esp:
+    name: "HP awaria pradu: uspione bezpieczniki ESP"
+    max: 100
   # v1.27: trwa luksus jednorazowy z wstrzymanym CO: "" = nie, "auto" = z automatyzacji G12, "przycisk" = przycisk CWU
   hp_cwu_boost:
     name: "HP CWU: luksus jednorazowy trwa"
@@ -821,7 +844,7 @@ automation:
     conditions:
       # v1.53: w trakcie awarii pradu nic nie rusza pompy
       - condition: template
-        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam'] }}"
+        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
       - condition: template
         value_template: "{{ is_state('input_boolean.hp_plan_noc', 'on') or is_state('input_boolean.hp_auto_noc', 'on') }}"
       - condition: template
@@ -868,7 +891,7 @@ automation:
     conditions:
       # v1.53: w trakcie awarii pradu nic nie rusza pompy
       - condition: template
-        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam'] }}"
+        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
       - condition: state
         entity_id: input_boolean.hp_plan_cwu
         state: "on"
@@ -915,7 +938,7 @@ automation:
     conditions:
       # v1.53: w trakcie awarii pradu nic nie rusza pompy
       - condition: template
-        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam'] }}"
+        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
       - condition: state
         entity_id: input_boolean.hp_auto_cwu
         state: "on"
@@ -978,7 +1001,7 @@ automation:
     conditions:
       # v1.53: w trakcie awarii pradu nic nie rusza pompy
       - condition: template
-        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam'] }}"
+        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
       - condition: template
         value_template: "{{ states('input_text.hp_cwu_boost') not in ['', 'unknown', 'unavailable'] }}"
     actions:
@@ -1021,7 +1044,7 @@ automation:
     conditions:
       # v1.53: w trakcie awarii pradu nic nie rusza pompy
       - condition: template
-        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam'] }}"
+        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
       - condition: state
         entity_id: input_boolean.hp_plan_cyrk
         state: "on"
@@ -1086,7 +1109,7 @@ automation:
     conditions:
       # v1.53: w trakcie awarii pradu nic nie rusza pompy
       - condition: template
-        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam'] }}"
+        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
       - condition: state
         entity_id: input_boolean.hp_auto_cyrk
         state: "on"
@@ -1227,7 +1250,7 @@ automation:
     conditions:
       # v1.53: w trakcie awarii pradu nic nie rusza pompy
       - condition: template
-        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam'] }}"
+        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
       - condition: template
         value_template: "{{ has_value('number.hydrolution_cyrkulacja_cwu_czas_pracy') and has_value('number.hydrolution_cyrkulacja_cwu_czas_postoju') }}"
     actions:
@@ -1474,7 +1497,7 @@ automation:
     conditions:
       # v1.53: w trakcie awarii pradu nic nie rusza pompy
       - condition: template
-        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam'] }}"
+        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
       - condition: state
         entity_id: input_boolean.hp_plan_grz
         state: "on"
@@ -1499,7 +1522,7 @@ automation:
     conditions:
       # v1.53: w trakcie awarii pradu nic nie rusza pompy
       - condition: template
-        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam'] }}"
+        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
       - condition: state
         entity_id: input_boolean.hp_plan_boost
         state: "on"
@@ -1753,6 +1776,10 @@ automation:
   #     ESP v5.9 dostaje switch.hydrolution_awaria_pradu_z_ha (usypia swoje bezpieczniki i plan offline).
   #     Powrot: siec OK przez 5 min -> czeka na tania strefe (chyba ze hp_awaria_bez_taniej) -> przywraca.
   #     Wylaczenie funkcji w trakcie albo przycisk "Przywroc teraz" (hp_awaria_stan = "przywroc") = przywraca od razu.
+  #     v1.55: przycisk "Wylacz pompe" (hp_awaria_stan = "wylacz") = ta sama blokada wg listy, stan "wylaczona", wraca tylko
+  #     przyciskiem "Wlacz pompe" (= "przywroc"). Dziala tez przy wylaczonej funkcji awarii. W tym czasie awaria nic nie zmienia.
+  #     v1.55: na czas blokady HA wylacza tez bezpieczniki ESP (Pilnuj produkcji CWU, Bez HA wracaj do Auto, Plan offline;
+  #     zapis w input_text.hp_awaria_esp) i skrypty trybu (Auto/CO/CWU/luksus/urlop) nic nie robia; po "Wlacz pompe" wracaja.
   - id: hp_awaria
     alias: "HP awaria pradu: blokada pompy i powrot w taniej strefie"
     mode: queued
@@ -1785,6 +1812,10 @@ automation:
         to: "przywroc"
         id: przywroc
       - trigger: state
+        entity_id: input_text.hp_awaria_stan
+        to: "wylacz"
+        id: wylacz
+      - trigger: state
         entity_id: [select.hydrolution_tryb_pracy, switch.hydrolution_ogrzewanie_dozwolone, switch.hydrolution_produkcja_cwu, switch.hydrolution_grzalka_dozwolona]
         id: pilnuj
       - trigger: time_pattern
@@ -1795,7 +1826,8 @@ automation:
         id: pilnuj
     variables:
       stan: "{{ states('input_text.hp_awaria_stan') }}"
-      blok: "{{ stan in ['awaria', 'czekam'] }}"
+      blok: "{{ stan in ['awaria', 'czekam', 'wylaczona'] }}"
+      awaria: "{{ stan in ['awaria', 'czekam'] }}"
       wl: "{{ is_state('input_boolean.hp_awaria_wl', 'on') }}"
       siec_ok: "{{ is_state('binary_sensor.hp_awaria_pradu_siec', 'off') and (as_timestamp(now()) - as_timestamp(states.binary_sensor.hp_awaria_pradu_siec.last_changed, 0)) >= 290 if states.binary_sensor.hp_awaria_pradu_siec is not none else false }}"
       tania: "{{ is_state('binary_sensor.hp_awaria_tania_strefa', 'on') or is_state('input_boolean.hp_awaria_bez_taniej', 'on') }}"
@@ -1815,8 +1847,8 @@ automation:
         {%- set ns = namespace(o=[]) -%}{%- for a in akcje -%}{%- set ns.o = ns.o + [states(a.e)] -%}{%- endfor -%}
         {{ ns.o | join(';') }}
       przywracaj: >-
-        {{ blok and (trigger.id == 'przywroc' or (trigger.id == 'wl' and not wl)
-           or (trigger.id in ['powrot', 'pilnuj'] and siec_ok and tania)) }}
+        {{ blok and (trigger.id == 'przywroc' or (awaria and trigger.id == 'wl' and not wl)
+           or (awaria and trigger.id in ['powrot', 'pilnuj'] and siec_ok and tania)) }}
     actions:
       - choose:
           # A) przywrocenie (siec wrocila + tania strefa, wylaczenie funkcji albo przycisk w karcie)
@@ -1847,6 +1879,20 @@ automation:
                     {{ ns.o }}
               - action: switch.turn_off
                 target: {entity_id: switch.hydrolution_awaria_pradu_z_ha}
+                continue_on_error: true
+              # v1.55: bezpieczniki ESP wylaczone na czas blokady -> z powrotem wl.
+              - variables:
+                  esp_back: "{{ states('input_text.hp_awaria_esp').split(',') | map('trim') | select('match', '^switch[.]') | list }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ esp_back | count > 0 }}"
+                then:
+                  - action: switch.turn_on
+                    target: {entity_id: "{{ esp_back }}"}
+                    continue_on_error: true
+              - action: input_text.set_value
+                target: {entity_id: input_text.hp_awaria_esp}
+                data: {value: ""}
                 continue_on_error: true
               - repeat:
                   for_each: "{{ wroc }}"
@@ -1882,6 +1928,20 @@ automation:
                     {{ ((states('input_text.hp_awaria_info').split(' | przywrocono')[0])[:150] ~ ' | przywrocono ' ~ now().strftime('%d.%m %H:%M')
                        ~ (' (przycisk)' if trigger.id == 'przywroc' else ' (funkcja wylaczona)' if trigger.id == 'wl' else ' (siec OK, tania strefa)' if is_state('binary_sensor.hp_awaria_tania_strefa', 'on') else ' (siec OK)')
                        ~ (': ' ~ (z | join(';')) if z | count > 0 else ': bez zapisu, domyslne'))[:255] }}
+          # B0) v1.55: przycisk "Wylacz pompe" -> blokada wg listy bez samoczynnego powrotu
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.id == 'wylacz' }}"
+            sequence:
+              - action: input_text.set_value
+                target: {entity_id: input_text.hp_awaria_stan}
+                data: {value: "wylaczona"}
+              - action: input_text.set_value
+                target: {entity_id: input_text.hp_awaria_info}
+                data:
+                  value: >-
+                    {{ ('Pompa wylaczona recznie ' ~ now().strftime('%d.%m %H:%M')
+                       ~ (', zapisano ' ~ zapis if zapis not in ['', 'unknown', 'unavailable'] and zapis.split(';') | count == akcje | count else ', brak zapisu - po wlaczeniu domyslne'))[:255] }}
           # B) poczatek awarii
           - conditions:
               - condition: template
@@ -1939,7 +1999,7 @@ automation:
       # w awarii (takze zaraz po starcie) pilnuj blokady wg listy: zapisuje tylko roznice, w kolejnosci listy
       - if:
           - condition: template
-            value_template: "{{ states('input_text.hp_awaria_stan') in ['awaria', 'czekam'] }}"
+            value_template: "{{ states('input_text.hp_awaria_stan') in ['awaria', 'czekam', 'wylaczona'] }}"
         then:
           - if:
               - condition: template
@@ -1947,6 +2007,21 @@ automation:
             then:
               - action: switch.turn_on
                 target: {entity_id: switch.hydrolution_awaria_pradu_z_ha}
+                continue_on_error: true
+          # v1.55: bezpieczniki ESP (v5.5-v5.8 nie znaja przelacznika awarii): "Pilnuj produkcji CWU" co 10 min wlaczal 47387,
+          #        "Bez HA wracaj do Auto" i "Plan offline" tez ruszaja pompe -> wylacz na czas blokady, zapamietaj ktore
+          - variables:
+              esp_on: "{{ ['switch.hydrolution_pilnuj_produkcji_cwu', 'switch.hydrolution_bez_ha_wracaj_do_auto', 'switch.hydrolution_plan_offline_bez_ha'] | select('is_state', 'on') | list }}"
+          - if:
+              - condition: template
+                value_template: "{{ esp_on | count > 0 }}"
+            then:
+              - action: input_text.set_value
+                target: {entity_id: input_text.hp_awaria_esp}
+                data: {value: "{{ ((states('input_text.hp_awaria_esp').split(',') | reject('in', ['', 'unknown', 'unavailable']) | list + esp_on) | unique | join(','))[:100] }}"}
+                continue_on_error: true
+              - action: switch.turn_off
+                target: {entity_id: "{{ esp_on }}"}
                 continue_on_error: true
           - repeat:
               for_each: "{{ akcje }}"
