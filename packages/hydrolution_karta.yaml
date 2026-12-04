@@ -6,10 +6,12 @@
 # Encje ESP zakladaja domyslne nazwy z v5.3 (sensor.hydrolution_...). Plan offline (v1.34) wymaga ESP v5.5.
 # v1.53: Awaria pradu bierze napiecia sieci z EMS (sensor.ecobss_siec_napiecie_l1..3) i ESP v5.9 (switch.hydrolution_awaria_pradu_z_ha).
 # v1.57: opcja CWU "W domu: Luksus" (input_boolean.hp_cwu_lux_dom, domyslnie WYL.) + binary_sensor.hp_cwu_luksus_w_domu.
+# v1.60: obecnosc do "W domu: Luksus" potwierdzona po 15 min (input_boolean.hp_obecnosc_stabilna + automatyzacja hp_obecnosc_stabilna),
+#        skok GPS / chwilowa zmiana listy osob nie przestawia trybu CWU ani planu w ESP. Lista osob = input_text.hp_obecnosc_encje (jedna, wspolna).
 # v1.59: skrypt hp_tryb_luksus (przycisk "Luksus" w Trybie systemu): jednorazowy Luksus CWU, tryb pracy i CO bez zmian.
 # v1.54: encje awarii (napiecia, falownik, tania strefa), prog i opoznienie ustawiane na karcie (input_text/input_number hp_awaria_*).
 # NAPIECIE ponizej (230 V) - do szacowania mocy elektrycznej z pradu jednostki zewn.
-# WERSJA PAKIETU: 1.59 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
+# WERSJA PAKIETU: 1.60 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
 # zolte ostrzezenie, gdy w HA siedzi starszy pakiet. Po wklejeniu: PELNY restart HA.
 # =====================================================================
 
@@ -26,15 +28,23 @@ template:
                  | selectattr('state', 'eq', 'on') | list | count > 0)
              or (states.binary_sensor | selectattr('entity_id', 'search', 'interactive') | selectattr('state', 'eq', 'on') | list | count > 0)
              or (states.media_player | selectattr('state', 'in', ['on', 'playing']) | list | count > 0) }}
+  # v1.60: ktos z osob wskazanych w Nauce (input_text.hp_obecnosc_encje, lokalizacja telefonow person.* / device_tracker.*) jest teraz w domu.
+  #        Bez zone.home i bez imitacji. Stan chwilowy: do CWU idzie dopiero po 15 min (automatyzacja hp_obecnosc_stabilna).
+  - binary_sensor:
+      - name: "HP obecnosc ktos w domu"
+        unique_id: hp_obecnosc_ktos_w_domu
+        icon: mdi:home-account
+        state: >
+          {{ (states('input_text.hp_obecnosc_encje').split(',') | map('trim') | select('match', '^(person|device_tracker)[.]') | list) | select('is_state', 'home') | list | count > 0 }}
   # v1.57: opcja "W domu: Luksus" wlaczona i ktos z osob wskazanych w Nauce (input_text.hp_obecnosc_encje) jest w domu.
   #        Tylko wskazane osoby (bez zone.home i bez imitacji obecnosci). Pusta lista / osoby niedostepne = off.
+  # v1.60: obecnosc z input_boolean.hp_obecnosc_stabilna (stan trzyma sie 15 min), opcja dziala od razu.
   - binary_sensor:
       - name: "HP CWU luksus w domu"
         unique_id: hp_cwu_luksus_w_domu
         icon: mdi:home-thermometer
         state: >
-          {{ is_state('input_boolean.hp_cwu_lux_dom', 'on')
-             and (states('input_text.hp_obecnosc_encje').split(',') | map('trim') | select('match', '^(person|device_tracker)[.]') | list) | select('is_state', 'home') | list | count > 0 }}
+          {{ is_state('input_boolean.hp_cwu_lux_dom', 'on') and is_state('input_boolean.hp_obecnosc_stabilna', 'on') }}
   # v1.23: taryfa G12 (PGE, standard): tania strefa wg input_text.hp_g12_strefy (domyslnie 22:00-06:00,13:00-15:00),
   #        opcjonalnie So-Nd cala doba (input_boolean.hp_g12_weekend_tani, domyslnie wylaczony)
   # v1.49: jest EMS (binary_sensor.ems_g12_tania_strefa, EMS >= v0.6.68) -> strefa z EMS (lato/zima, czas licznika).
@@ -615,6 +625,10 @@ input_boolean:
   hp_cwu_lux_dom:
     name: "HP CWU: Luksus gdy ktos w domu"
     icon: mdi:home-thermometer
+  # v1.60: ktos w domu POTWIERDZONE (binary_sensor.hp_obecnosc_ktos_w_domu trzyma ten stan 15 min); ustawia automatyzacja hp_obecnosc_stabilna
+  hp_obecnosc_stabilna:
+    name: "HP obecnosc: ktos w domu (15 min)"
+    icon: mdi:home-clock
 
 input_datetime:
   # v1.27: kiedy automatyzacja CWU ostatnio wlaczyla luksus jednorazowy (najwyzej raz na 1,5 h)
@@ -1567,6 +1581,43 @@ automation:
       - action: select.select_option
         target: {entity_id: select.hydrolution_podgrzanie_cwu_jednorazowe}
         data: {option: "Jednorazowo"}
+
+  # 5b) v1.60 Obecnosc potwierdzona: binary_sensor.hp_obecnosc_ktos_w_domu musi trzymac stan 15 min, dopiero wtedy
+  #     input_boolean.hp_obecnosc_stabilna (-> binary_sensor.hp_cwu_luksus_w_domu -> tryb CWU i plan do ESP) sie zmienia.
+  #     Skok GPS albo chwilowo pusta lista osob nic nie przestawia. Start HA: od razu stan biezacy (brak historii).
+  - id: hp_obecnosc_stabilna
+    alias: "HP obecnosc: ktos w domu potwierdzone po 15 min"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.hp_obecnosc_ktos_w_domu
+        to: "on"
+        for: {minutes: 15}
+      - trigger: state
+        entity_id: binary_sensor.hp_obecnosc_ktos_w_domu
+        to: "off"
+        for: {minutes: 15}
+      - trigger: time_pattern
+        minutes: "/5"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - delay: {seconds: "{{ 30 if trigger is defined and trigger.platform == 'homeassistant' else 0 }}"}
+      - variables:
+          s: "{{ states('binary_sensor.hp_obecnosc_ktos_w_domu') }}"
+          start: "{{ trigger is defined and trigger.platform == 'homeassistant' }}"
+          trzyma: "{{ now().timestamp() - as_timestamp(states.binary_sensor.hp_obecnosc_ktos_w_domu.last_changed, now().timestamp()) >= 900 }}"
+      - condition: template
+        value_template: "{{ s in ['on', 'off'] and states('input_boolean.hp_obecnosc_stabilna') in ['on', 'off'] and (start or trzyma) and states('input_boolean.hp_obecnosc_stabilna') != s }}"
+      - if:
+          - condition: template
+            value_template: "{{ s == 'on' }}"
+        then:
+          - action: input_boolean.turn_on
+            target: {entity_id: input_boolean.hp_obecnosc_stabilna}
+        else:
+          - action: input_boolean.turn_off
+            target: {entity_id: input_boolean.hp_obecnosc_stabilna}
 
   # 6) v1.34 Plan tygodnia do ESP (v5.5): ESP trzyma go we flashu i wykonuje sam, gdy HA nie odpowiada > 5 min.
   #    Maski 7 dni x 96 kwadransow (hex, Pn..Nd) dla: tryb CWU (okno), cyrkulacja, obnizenie CO, grzalka + parametry.

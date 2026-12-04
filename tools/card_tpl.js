@@ -11,7 +11,7 @@
 (() => {
 const VERSION = '__VERSION__';
 // v1.22: wersja pakietu HA (packages/hydrolution_karta.yaml), ktorej oczekuje karta
-const PKG_VER = '1.59';
+const PKG_VER = '1.60';
 // v1.54: domyslna lista blokady w awarii pradu (jak w pakiecie hp_awaria)
 const AW_DEF = 'select.hydrolution_tryb_pracy=Reczny;switch.hydrolution_ogrzewanie_dozwolone=off;switch.hydrolution_grzalka_dozwolona=off;switch.hydrolution_produkcja_cwu=off;number.hydrolution_cyrkulacja_cwu_czas_pracy=1;number.hydrolution_cyrkulacja_cwu_czas_postoju=60';
 const PKG_YAML = __PKGYAML__;   // v1.41: pelna tresc pakietu YAML tej wersji (naprawa starego pliku przez File editor)
@@ -717,7 +717,8 @@ class HaKartaPompaCiepla extends HTMLElement {
   _cwuDomStan() {
     const st = this._hass.states, sw = st['input_boolean.hp_cwu_lux_dom'], bs = st['binary_sensor.hp_cwu_luksus_w_domu'];
     const ids = this._obecIds(), home = ids.filter((i) => st[i] && st[i].state === 'home');
-    return { ma: !!sw, on: !!(sw && sw.state === 'on'), akt: bs ? bs.state === 'on' : !!(sw && sw.state === 'on' && home.length), bs: !!bs, ids, home };
+    const sb = st['input_boolean.hp_obecnosc_stabilna'];   // v1.60: obecnosc potwierdzona (trzyma sie 15 min)
+    return { ma: !!sw, on: !!(sw && sw.state === 'on'), akt: bs ? bs.state === 'on' : !!(sw && sw.state === 'on' && home.length), bs: !!bs, ids, home, sb: sb ? sb.state === 'on' : null };
   }
   _cwuDomHtml(esc) {
     const D = this._cwuDomStan(), st = this._hass.states;
@@ -726,7 +727,8 @@ class HaKartaPompaCiepla extends HTMLElement {
     if (!D.ma) t = '<span class="ds">brak <code>input_boolean.hp_cwu_lux_dom</code>: zaktualizuj pakiet do ' + PKG_VER + '</span>';
     else if (!D.on) t = '<span class="ds">wyłączone: tryb CWU wg taryfy / okien jak dotąd</span>';
     else if (!D.ids.length) t = '<span class="bad">nie wskazano osób (Nauka → Źródła → Obecność), więc nic nie zmienia</span>';
-    else if (D.akt) t = '<span class="good">teraz Luksus: w domu ' + esc(D.home.map(nm).join(', ') || 'ktoś') + '</span>';
+    else if (D.akt) t = '<span class="good">teraz Luksus: w domu ' + esc(D.home.map(nm).join(', ') || 'ktoś') + '</span>' + (D.home.length ? '' : '<span class="ds">wszyscy wyszli: wróci do taryfy, gdy tak zostanie 15 min</span>');
+    else if (D.home.length && D.sb !== null) t = '<span>w domu ' + esc(D.home.map(nm).join(', ')) + ': Luksus, gdy tak zostanie 15 min (skok GPS nie przestawia planu)</span>';
     else t = '<span>nikogo z wybranych osób nie ma w domu: tryb wg taryfy / okien</span>';
     return '<div class="now"><label title="Gdy ktoś z osób wybranych w Nauce jest w domu, CWU idzie w Luksus (stop ok. 53°C) w taniej i w drogiej strefie G12. Gdy nikogo nie ma: jak dotąd."><input type="checkbox" data-a="cwudom"' + (D.on ? ' checked' : '') + (D.ma ? '' : ' disabled') + '> <b>W domu: Luksus</b> niezależnie od taryfy, gdy ktoś (z osób z Nauki) jest w domu</label>' + t + '</div>';
   }
@@ -1201,8 +1203,16 @@ class HaKartaPompaCiepla extends HTMLElement {
   }
 
   // v1.42: obecnosc TYLKO z osob / telefonow wskazanych w Nauce (bez zone.home)
+  // v1.60: lista osob do obecnosci jest JEDNA, w HA (input_text.hp_obecnosc_encje), wspolna dla wszystkich kart / kont / przegladarek.
+  //        null = brak encji (stary pakiet) albo niedostepna -> stara lista z tej przegladarki.
+  _obecHa() {
+    const s = this._hass && this._hass.states['input_text.hp_obecnosc_encje'];
+    if (!s || s.state === 'unavailable') return null;
+    return String(s.state === 'unknown' ? '' : s.state || '').split(',').map((x) => x.trim()).filter((i) => /^(person|device_tracker)\./.test(i));
+  }
   _obecIds() {
-    const st = this._hass.states, src = this._nauSrc('osoby'), c = this._nauCfg();
+    const st = this._hass.states, ha = this._obecHa(); if (ha) return ha.filter((i) => st[i]);
+    const src = this._nauSrc('osoby'), c = this._nauCfg();
     if (src && src.length) return src;
     return c.osoby ? [].concat(c.osoby).filter((i) => st[i]) : [];
   }
@@ -1214,14 +1224,22 @@ class HaKartaPompaCiepla extends HTMLElement {
     let od = null; if (ok.length && !home.length) od = new Date(Math.max.apply(null, ok.map((i) => Date.parse(st[i].last_changed) || 0)));
     return { ids, ok, home, n: home.length + (imit ? 1 : 0), od, imit, imDo, none: !ids.length && !imit, unav: ids.length > 0 && !ok.length && !imit };
   }
+  _obecVal(ids) { let v = ''; ids.forEach((i) => { if ((v ? v.length + 1 : 0) + i.length <= 255) v += (v ? ',' : '') + i; }); return v; }
+  // v1.60: karta juz NIE przepisuje listy co 30 s (kilka kart z roznymi listami na zmiane wpisywalo pelna i pusta).
+  //        Tylko jednorazowa migracja: lista w HA pusta, a ta przegladarka/konto ma swoja stara liste -> wpisz ja raz.
+  //        Pelnej listy w HA nic automatycznie nie nadpisuje; zmiana tylko recznie w Nauce -> Zrodla -> Obecnosc.
   _obecPub() {
     const N = this._nau, hass = this._hass, ent = 'input_text.hp_obecnosc_encje';
-    if (!N || !hass || !hass.states[ent]) return;
+    if (!N || !hass || !hass.states[ent] || this._obecHa() === null) return;
     if (!N.srcLoaded) { if (!N.srcLoading) { N.srcLoading = true; this._nauSrcLoad().then(() => { N.srcLoading = false; this._obecPub(); }); } return; }
-    let v = ''; this._obecIds().forEach((i) => { if ((v ? v.length + 1 : 0) + i.length <= 255) v += (v ? ',' : '') + i; });
-    if (hass.states[ent].state === v || (this._obecPubAt && Date.now() - this._obecPubAt < 30000)) return;
-    this._obecPubAt = Date.now();
-    hass.callService('input_text', 'set_value', { entity_id: ent, value: v }).catch(() => { /* brak */ });
+    if (!N.src || N.src.obecV160) return;
+    N.src.obecV160 = true;
+    if (!this._obecHa().length) {
+      const st = hass.states, c = this._nauCfg(), loc = this._nauSrc('osoby') || (c.osoby ? [].concat(c.osoby).filter((i) => st[i]) : []);
+      const v = this._obecVal(loc.filter((i) => /^(person|device_tracker)\./.test(i)));
+      if (v) hass.callService('input_text', 'set_value', { entity_id: ent, value: v }).catch(() => { /* brak */ });
+    }
+    this._nauSrcSave();
   }
 
   // ====================== DIAGNOSTYKA (v1.40) ======================
@@ -1445,7 +1463,8 @@ class HaKartaPompaCiepla extends HTMLElement {
     }).slice(0, 8);
   }
   _nauPersons() {
-    const c = this._nauCfg(), st = this._hass.states;
+    const c = this._nauCfg(), st = this._hass.states, ha = this._obecHa();
+    if (ha && ha.length) return ha.filter((i) => st[i]);
     if (this._nauSrc('osoby')) return this._nauSrc('osoby');
     if (c.osoby) return [].concat(c.osoby).filter((i) => st[i]);
     const p = Object.keys(st).filter((i) => i.startsWith('person.'));
@@ -1979,7 +1998,7 @@ class HaKartaPompaCiepla extends HTMLElement {
         ok: (i, a) => i.startsWith('sensor.') && a.device_class === 'temperature' },
       { k: 't_dom', n: 'Temperatura w domu (inne)', d: 'do krzywej, gdy nie ma czujnika salonu', cur: () => (this._nauSrc('t_dom') || []).length ? this._nauSrc('t_dom') : (this._nauCfg().t_dom ? [].concat(this._nauCfg().t_dom) : []),
         ok: (i, a) => i.startsWith('sensor.') && a.device_class === 'temperature' },
-      { k: 'osoby', n: 'Obecność (osoby / telefony)', d: 'do cyrkulacji', cur: () => this._nauPersons(),
+      { k: 'osoby', n: 'Obecność (osoby / telefony)', d: 'do cyrkulacji i CWU (lokalizacja telefonów)', cur: () => { const ha = this._obecHa(); return ha ? ha : this._nauPersons(); }, ha: true,
         ok: (i) => /^(person|device_tracker)\./.test(i) },
       { k: 'aktywnosc', n: 'Aktywność (wykrywanie snu)', d: 'do cyrkulacji', cur: () => this._nauActivity(),
         ok: (i) => /^(light|media_player|binary_sensor|sensor|switch|input_boolean)\./.test(i) },
@@ -1989,6 +2008,20 @@ class HaKartaPompaCiepla extends HTMLElement {
   }
   _nauSrcEdit(k, op, id) {
     const N = this._nau, def = this._nauSrcDefs().find((d) => d.k === k); if (!def) return;
+    // v1.60: osoby do obecnosci = jedna lista w HA (input_text.hp_obecnosc_encje), zapis tylko z tej recznej zmiany
+    if (def.ha && this._obecHa()) {
+      if (op === 'auto') return;
+      const cur = this._obecHa().slice();
+      if (op === 'add') { if (!id || !this._hass.states[id] || !def.ok(id, this._hass.states[id].attributes || {}) || cur.includes(id)) { N.srcMsg = id ? 'Nie ma takiej osoby / telefonu albo już jest na liście: ' + id : ''; this._nauRender(); return; } cur.push(id); }
+      if (op === 'del') { const j = cur.indexOf(id); if (j >= 0) cur.splice(j, 1); }
+      const v = this._obecVal(cur);
+      if (v.split(',').filter((x) => x).length < cur.length) { N.srcMsg = 'Lista osób nie mieści się w 255 znakach (input_text w HA).'; this._nauRender(); return; }
+      N.srcMsg = '';
+      this._hass.callService('input_text', 'set_value', { entity_id: 'input_text.hp_obecnosc_encje', value: v })
+        .catch((e) => { N.srcMsg = 'HA nie przyjął listy osób: ' + this._errTxt(e); })
+        .then(() => setTimeout(() => { this._nauRender(); this._nauLoad(); }, 300));
+      return;
+    }
     if (op === 'auto') delete N.src[k];
     else {
       const cur = Array.isArray(N.src[k]) ? N.src[k].slice() : def.cur().slice();
@@ -2007,11 +2040,11 @@ class HaKartaPompaCiepla extends HTMLElement {
     if (N.srcErr) h += '<div class="warn">' + esc(N.srcErr) + '</div>';
     if (N.srcMsg) h += '<div class="warn">' + esc(N.srcMsg) + '</div>';
     this._nauSrcDefs().forEach((d) => {
-      const own = N.src && Array.isArray(N.src[d.k]);
+      const haL = d.ha && this._obecHa() !== null, own = !haL && N.src && Array.isArray(N.src[d.k]);
       const cur = d.cur();
       const cand = Object.keys(st).filter((i) => !cur.includes(i) && d.ok(i, st[i].attributes || {})).sort();
-      h += '<div class="src"><div class="sn"><b>' + esc(d.n) + '</b><small>' + esc(d.d) + (own ? ' · Twoja lista' : ' · wykryte automatycznie') + '</small></div><div class="chips">' +
-        (cur.length ? cur.map((i) => '<span class="chip" title="' + esc(i) + '">' + nm(i) + '<button data-a="sdel" data-k="' + d.k + '" data-e="' + esc(i) + '" title="Usuń z listy nauki">×</button></span>').join('') : '<i style="opacity:.6">brak</i>') +
+      h += '<div class="src"><div class="sn"><b>' + esc(d.n) + '</b><small>' + esc(d.d) + (haL ? ' · jedna lista w HA, wspólna dla wszystkich kart i kont' : own ? ' · Twoja lista' : ' · wykryte automatycznie') + '</small></div><div class="chips">' +
+        (cur.length ? cur.map((i) => '<span class="chip" title="' + esc(i) + '">' + nm(i) + '<button data-a="sdel" data-k="' + d.k + '" data-e="' + esc(i) + '" title="Usuń z listy nauki">×</button></span>').join('') : '<i style="opacity:.6">' + (haL ? 'brak: obecność nic nie zmienia (nauka snu bierze wykryte automatycznie)' : 'brak') + '</i>') +
         '</div><div class="sa"><input list="dl_' + d.k + '" data-k="' + d.k + '" placeholder="dodaj encję (wpisz lub wybierz)…"><datalist id="dl_' + d.k + '">' +
         cand.slice(0, 400).map((i) => '<option value="' + esc(i) + '">' + nm(i) + '</option>').join('') + '</datalist>' +
         '<button data-a="sadd" data-k="' + d.k + '">' + (d.one ? 'Ustaw' : 'Dodaj') + '</button>' + (own ? '<button data-a="sauto" data-k="' + d.k + '" title="Wróć do wykrywania automatycznego">Auto</button>' : '') + '</div></div>';
