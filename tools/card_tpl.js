@@ -11,7 +11,9 @@
 (() => {
 const VERSION = '__VERSION__';
 // v1.22: wersja pakietu HA (packages/hydrolution_karta.yaml), ktorej oczekuje karta
-const PKG_VER = '1.60';
+const PKG_VER = '1.61';
+// v1.61: HA czyta "1.60" z szablonu jako liczbe i pokazuje "1.6" -> wersje z jedna cyfra po kropce dopelniamy zerem (1.6 = 1.60, 1.7 = 1.70, 2.0 = 2.00)
+const verNorm = (v) => { const s = String(v == null ? '' : v).trim(); const m = /^(\d+)(?:\.(\d*))?$/.exec(s); if (!m) return s; const d = m[2] || ''; return m[1] + '.' + (d.length >= 2 ? d : (d + '00').slice(0, 2)); };
 // v1.54: domyslna lista blokady w awarii pradu (jak w pakiecie hp_awaria)
 const AW_DEF = 'select.hydrolution_tryb_pracy=Reczny;switch.hydrolution_ogrzewanie_dozwolone=off;switch.hydrolution_grzalka_dozwolona=off;switch.hydrolution_produkcja_cwu=off;number.hydrolution_cyrkulacja_cwu_czas_pracy=1;number.hydrolution_cyrkulacja_cwu_czas_postoju=60';
 const PKG_YAML = __PKGYAML__;   // v1.41: pelna tresc pakietu YAML tej wersji (naprawa starego pliku przez File editor)
@@ -827,8 +829,8 @@ class HaKartaPompaCiepla extends HTMLElement {
     Object.keys(st).forEach((k) => { if (k.startsWith('automation.') && st[k].attributes && st[k].attributes.id) autoIds[st[k].attributes.id] = 1; });
     [['hp_auto_cyrk', 'automatyzacja „HP auto: cyrkulacja CWU wg harmonogramu i obecnosci”'], ['hp_auto_wstali', 'automatyzacja „HP auto: weekend - wstalismy (cyrkulacja)”'], ['hp_auto_cwu', 'automatyzacja „HP auto: CWU wg taryfy G12”'], ['hp_cwu_boost_koniec', 'automatyzacja „HP auto: koniec luksusu jednorazowego”'], ['hp_cyrk_wymus', 'automatyzacja „HP cyrkulacja: reczne wymuszenie z karty”'], ['hp_esp_plan', 'automatyzacja „HP plan: wyslij plan tygodnia do ESP”'], ['hp_cyrk_przelicz', 'automatyzacja „HP auto: przelicz plan cyrkulacji (bez karty)”'], ['hp_cyrk_nauka', 'automatyzacja „HP auto: nauka snu i wstawania (cyrkulacja, bez karty)”']]
       .forEach(([id, n]) => { if (!autoIds[id]) miss.push(n); });
-    const vs = st['sensor.hp_pakiet_wersja'], ver = vs ? String(vs.state) : null;
-    const num = (v) => String(v).split('.').map((x) => parseInt(x, 10) || 0);
+    const vs = st['sensor.hp_pakiet_wersja'], ver = vs ? verNorm(vs.state) : null;
+    const num = (v) => verNorm(v).split('.').map((x) => parseInt(x, 10) || 0);
     const a = ver ? num(ver) : [0], b = num(PKG_VER);
     const old = !ver || a[0] < b[0] || (a[0] === b[0] && (a[1] || 0) < (b[1] || 0));
     return { miss, ver, want: PKG_VER, old: old || miss.length > 0 };
@@ -1013,7 +1015,7 @@ class HaKartaPompaCiepla extends HTMLElement {
     return 'none';
   }
   _pkVer(a, b) {
-    const x = String(a || '0').split('.').map((v) => parseInt(v, 10) || 0), y = String(b || '0').split('.').map((v) => parseInt(v, 10) || 0);
+    const x = verNorm(a || '0').split('.').map((v) => parseInt(v, 10) || 0), y = verNorm(b || '0').split('.').map((v) => parseInt(v, 10) || 0);
     for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; }
     return 0;
   }

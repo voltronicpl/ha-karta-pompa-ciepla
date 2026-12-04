@@ -863,6 +863,11 @@ return '<svg viewBox="0 0 484 138" style="position:absolute;inset:0;width:100%;h
     bg = base64.b64encode(open('tlo.jpg', 'rb').read()).decode()
     src = open('card_tpl.js').read()
     import pkgspec
+    # v1.61: sensor.hp_pakiet_wersja w pakiecie musi miec wersje z naglowka (stal na 1.49 od v1.49)
+    _pt = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'packages', 'hydrolution_karta.yaml'), encoding='utf-8').read()
+    _pv = re.search(r'unique_id: hp_pakiet_wersja\n(?:\s*#.*\n|.*\n)*?\s*state: "([0-9.]+)"', _pt)
+    if not _pv or _pv.group(1) != pkgspec.pkg_version(_pt) or not re.search(r"const PKG_VER = '" + re.escape(pkgspec.pkg_version(_pt)) + "'", src):
+        raise SystemExit('wersja pakietu niespojna: naglowek %s, sensor %s, PKG_VER w card_tpl.js' % (pkgspec.pkg_version(_pt), _pv and _pv.group(1)))
     PKGSPEC = pkgspec.build(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
     for a, b in [('__PKG__', json.dumps(PKGSPEC, ensure_ascii=False, separators=(',', ':'))), ('__PKGYAML__', json.dumps(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'packages', 'hydrolution_karta.yaml'), encoding='utf-8').read(), ensure_ascii=False)), ('__VERSION__', VERSION), ('__ENTITIES__', json.dumps(E, indent=1)), ('__TREND__', json.dumps(['bt7', 'bt12', 'bt3', 'bt25'])),
                  ('__EXTRA__', json.dumps(EXTRA)), ('__FONT__', json.dumps(FONT)), ('__ELEMENTS__', ',\n'.join(out)), ('__BG__', bg)]:

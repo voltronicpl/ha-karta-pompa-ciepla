@@ -8,10 +8,11 @@
 # v1.57: opcja CWU "W domu: Luksus" (input_boolean.hp_cwu_lux_dom, domyslnie WYL.) + binary_sensor.hp_cwu_luksus_w_domu.
 # v1.60: obecnosc do "W domu: Luksus" potwierdzona po 15 min (input_boolean.hp_obecnosc_stabilna + automatyzacja hp_obecnosc_stabilna),
 #        skok GPS / chwilowa zmiana listy osob nie przestawia trybu CWU ani planu w ESP. Lista osob = input_text.hp_obecnosc_encje (jedna, wspolna).
+# v1.61: sensor.hp_pakiet_wersja pokazuje wersje pakietu (stal na 1.49). Karta rozumie 1.6 = 1.60 (HA obcina zero na koncu).
 # v1.59: skrypt hp_tryb_luksus (przycisk "Luksus" w Trybie systemu): jednorazowy Luksus CWU, tryb pracy i CO bez zmian.
 # v1.54: encje awarii (napiecia, falownik, tania strefa), prog i opoznienie ustawiane na karcie (input_text/input_number hp_awaria_*).
 # NAPIECIE ponizej (230 V) - do szacowania mocy elektrycznej z pradu jednostki zewn.
-# WERSJA PAKIETU: 1.60 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
+# WERSJA PAKIETU: 1.61 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
 # zolte ostrzezenie, gdy w HA siedzi starszy pakiet. Po wklejeniu: PELNY restart HA.
 # =====================================================================
 
@@ -92,7 +93,8 @@ template:
       - name: "HP pakiet wersja"
         unique_id: hp_pakiet_wersja
         icon: mdi:package-variant
-        state: "1.49"
+        # v1.61: musi byc rowna WERSJI PAKIETU z naglowka (gen.py tego pilnuje). HA pokaze np. 1.70 jako 1.7, karta to rozumie.
+        state: "1.61"
       # v1.15: temperatura zewnetrzna z czujnika pompy (BT1) do historii nauki krzywej.
       # state_class: measurement => HA trzyma godzinowe statystyki dlugoterminowo (nie kasuje po 10 dniach).
       - name: "HP temperatura zewnetrzna BT1"
