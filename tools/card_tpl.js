@@ -457,22 +457,32 @@ class HaKartaPompaCiepla extends HTMLElement {
     h += this._rngHtml();
     h += '<div class="hr dt">' + [0, 3, 6, 9, 12, 15, 18, 21, 24].map((x) => '<span style="left:' + (x / 24 * 100) + '%">' + x + '</span>').join('') + '</div>';
     const MS = lane.k === 'cwu' ? this._cwuModes(days.map((d) => dr[d]), st[E.cwu_wait] ? Number(st[E.cwu_wait].state) : 30, this._schAuto(lane)) : null, NMS = MS ? this._cwuNames() : null;
+    // v1.58: opcja "W domu: Luksus" i ktos teraz w domu -> na dzisiejszym rzedzie Luksus od teraz do konca doby (zakladamy, ze nikt nie wyjdzie; obecnosc znamy tylko teraz)
+    const DOM = MS ? this._cwuDomStan() : null, domLux = !!(DOM && DOM.akt);
+    if (domLux) NMS.D = 'Luksus (ktoś w domu)';
+    const msRow = (i, isT) => {
+      if (!domLux || !isT) return MS[i];
+      const o = [];
+      MS[i].forEach((b) => { if (b.f < nowMin) o.push(Object.assign({}, b, { t: Math.min(b.t, nowMin) })); });
+      o.push({ f: nowMin, t: 1440, m: 'D', c: 'L' });
+      return o;
+    };
     RG.days.forEach((dt) => {
-      const i = (dt.getDay() + 6) % 7, d = days[i], isT = dt.getTime() === t0.getTime(), past = dt < t0;
+      const i = (dt.getDay() + 6) % 7, d = days[i], isT = dt.getTime() === t0.getTime(), past = dt < t0, MR = MS ? msRow(i, isT) : null;
       h += '<div class="dr' + (MS ? ' cwm' : '') + (past ? ' ps' : '') + (cmp ? ' cp2' : '') + '"><span class="dn dt' + (isT ? ' td' : '') + '">' + DL[i] + ' ' + String(dt.getDate()).padStart(2, '0') + '.' + String(dt.getMonth() + 1).padStart(2, '0') + '</span><div class="tl' + (lk ? ' lk' : '') + '" data-day="' + d + '" style="--c:' + lane.c + ';--c2:' + lane.c2 + '">';
       dr[d].forEach((b, j) => {
         const sel = S.sel && S.sel.d === d && S.sel.i === j;
         h += '<div class="bk' + (sel ? ' sel' : '') + '" data-a="bk" data-d="' + d + '" data-i="' + j + '" style="left:' + (b.f / 14.4) + '%;width:' + ((b.t - b.f) / 14.4) + '%">' + this._schFmt(b.f) + '–' + this._schFmt(b.t) + '</div>';
       });
       // v1.37: CWU - czas poza oknami tez wypelniony blokiem trybu (np. Ekonomiczny), tylko podglad
-      if (MS) MS[i].filter((b) => !dr[d].some((w) => w.f < b.t && w.t > b.f)).forEach((b) => { h += '<div class="gx ' + b.c + '" style="left:' + (b.f / 14.4) + '%;width:' + ((b.t - b.f) / 14.4) + '%" title="poza oknem: ' + esc(NMS[b.m]) + '">' + (b.t - b.f >= 90 ? esc(NMS[b.m]) + ' ' : '') + (b.t - b.f >= 150 ? this._schFmt(b.f) + '–' + this._schFmt(b.t) : '') + '</div>'; });
+      if (MS) MR.filter((b) => b.m === 'D' || !dr[d].some((w) => w.f < b.t && w.t > b.f)).forEach((b) => { h += '<div class="gx ' + b.c + '" style="left:' + (b.f / 14.4) + '%;width:' + ((b.t - b.f) / 14.4) + '%" title="' + (b.m === 'D' ? '' : 'poza oknem: ') + esc(NMS[b.m]) + '">' + (b.t - b.f >= 90 ? esc(NMS[b.m]) + ' ' : '') + (b.t - b.f >= 150 ? this._schFmt(b.f) + '–' + this._schFmt(b.t) : '') + '</div>'; });
       if (isT) h += '<div class="nw" style="left:' + (nowMin / 14.4) + '%"></div>';
       h += this._schHistRow(HS, dt.getTime());
-      if (MS) h += '<div class="ms">' + MS[i].map((b) => '<i class="' + b.c + '" style="left:' + (b.f / 14.4) + '%;width:' + ((b.t - b.f) / 14.4) + '%" title="' + esc(NMS[b.m]) + ' ' + this._schFmt(b.f) + '–' + this._schFmt(b.t) + '"></i>').join('') + '</div>';
+      if (MS) h += '<div class="ms">' + MR.map((b) => '<i class="' + b.c + '" style="left:' + (b.f / 14.4) + '%;width:' + ((b.t - b.f) / 14.4) + '%" title="' + esc(NMS[b.m]) + ' ' + this._schFmt(b.f) + '–' + this._schFmt(b.t) + '"></i>').join('') + '</div>';
       h += '</div>' + (lk ? '<span class="cp"></span>' : '<button class="cp" data-a="cp" data-d="' + d + '" title="Skopiuj ten dzień na wszystkie dni">⧉</button>') + '</div>';
     });
     if (this._histIds(lane.k)) h += '<div class="lgh"><span><i style="background:#ffe0ef;height:3px"></i>plan wtedy</span><span><i style="background:#ff3b2f;height:10px"></i>' + (lane.k === 'noc' ? 'krzywa faktycznie obniżona (przesunięcie w pompie niższe niż poza oknem)' : 'faktyczna praca') + '</span><span>Edycja okna w rzędzie zmienia ten dzień tygodnia (szablon tygodnia).</span></div>';
-    if (MS) h += '<div class="lgm"><span>Pasek pod osią = faktyczny tryb CWU:</span><span><i class="' + (NMS.lux ? 'L' : this._cwuCls(NMS.L)) + '"></i>' + esc(NMS.L) + ' (w oknie)</span>' + (this._schAuto(lane) ? '<span><i class="E"></i>Ekonomiczny (czeka na tanią)</span>' : '') + '<span><i class="' + this._cwuCls(NMS.N) + '"></i>' + esc(NMS.N) + ' (poza oknem)</span>' + this._cwuLeg() + '<span><i style="background:#f5a9cd"></i>okna (jasny róż)</span><span><i class="E" style="opacity:.45;border:1px dashed #fff"></i>poza oknem (blok trybu, tylko podgląd)</span></div>';
+    if (MS) h += '<div class="lgm"><span>Pasek pod osią = faktyczny tryb CWU:</span><span><i class="' + (NMS.lux ? 'L' : this._cwuCls(NMS.L)) + '"></i>' + esc(NMS.L) + ' (w oknie)</span>' + (this._schAuto(lane) ? '<span><i class="E"></i>Ekonomiczny (czeka na tanią)</span>' : '') + '<span><i class="' + this._cwuCls(NMS.N) + '"></i>' + esc(NMS.N) + ' (poza oknem)</span>' + this._cwuLeg() + (domLux ? '<span><i class="L"></i>Luksus: ktoś w domu (opcja „W domu: Luksus”), dziś od teraz do końca doby, zakładając że nikt nie wyjdzie</span>' : '') + '<span><i style="background:#f5a9cd"></i>okna (jasny róż)</span><span><i class="E" style="opacity:.45;border:1px dashed #fff"></i>poza oknem (blok trybu, tylko podgląd)</span></div>';
     if (lk) { el.innerHTML = h + '<div class="ft"><span class="hint">Automatyczny harmonogram z Nauki. Czerwona kreska = teraz.</span></div></div>'; return; }
     if (S.sel && dr[S.sel.d] && dr[S.sel.d][S.sel.i]) {
       const b = dr[S.sel.d][S.sel.i];
