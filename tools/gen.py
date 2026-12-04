@@ -372,18 +372,26 @@ return %s + P(1338,74,I('mdi:clock-outline',22,'#fff')) + P(1373,73,'Tryb system
  + '<div style="position:absolute;left:'+u(10)+';right:'+u(10)+';top:'+u(37)+';border-top:1px solid rgba(255,255,255,.1)"></div>';
 """ % glass())
 
-for (bx, bw, name, icon, script) in [(1335, 81, 'Auto', 'mdi:alpha-a-circle-outline', 'hp_tryb_auto'),
-                                     (1420, 74, 'CO', 'mdi:thermometer-lines', 'hp_tryb_co'),
-                                     (1498, 74, 'CWU', 'mdi:water-outline', 'hp_tryb_cwu'),
-                                     (1576, 76, 'Urlop', 'mdi:briefcase-outline', 'hp_tryb_urlop')]:
+# v1.59: 5 przyciskow - doszedl "Luksus" (miedzy CWU a Urlop) = jednorazowy Luksus CWU (podgrzanie jednorazowe pompy,
+#        konczy sie samo po dojsciu do temp. stop Luksus, tryb pracy i CO bez zmian). Swieci, gdy podgrzanie jednorazowe trwa,
+#        a nie jest to luksus z przycisku CWU (hp_cwu_boost pusty).
+for (bx, bw, name, icon, script) in [(1335, 60, 'Auto', 'mdi:alpha-a-circle-outline', 'hp_tryb_auto'),
+                                     (1399, 60, 'CO', 'mdi:thermometer-lines', 'hp_tryb_co'),
+                                     (1463, 60, 'CWU', 'mdi:water-outline', 'hp_tryb_cwu'),
+                                     (1527, 60, 'Luksus', 'mdi:water-thermometer', 'hp_tryb_luksus'),
+                                     (1591, 61, 'Urlop', 'mdi:briefcase-outline', 'hp_tryb_urlop')]:
+    act = ("(()=>{const t=st(@tmp_lux),b=st(@cwu_boost);return !!t&&!['Wylaczone','unknown','unavailable'].includes(t)&&(!b||['unknown','unavailable'].includes(b))})()"
+           if name == 'Luksus' else "st(@mode)==='%s'" % name)
     el(bx, 98, bw, 62, """
-const a=st(@mode)==='%s';
+const a=%s;
 // v1.35: zielony = HA/pompa potwierdzila ten tryb (sensor.hp_tryb_systemu); fioletowy (karta JS) = kliknieto, czeka na potwierdzenie
 return '<div class="g" style="border-radius:'+u(7)+';'+(a?'background:linear-gradient(180deg,#34b84f,#1d7f33);border:1px solid #8ee69c;box-shadow:0 0 '+u(12)+' rgba(67,211,67,.6)':'background:rgba(48,54,64,.8)')+'"></div>'
  + C(%d,117,I('%s',24,'#fff')) + C(%d,143,'%s',F(15,a?600:400,'#fff'));
-""" % (name, bx + bw / 2, icon, bx + bw / 2, name), template='hp_hit',
+""" % (act, bx + bw / 2, icon, bx + bw / 2, name), template='hp_hit',
        tap={'action': 'call-service', 'service': 'script.turn_on', 'target': {'entity_id': 'script.' + script}},
-       jstap={'a': 'mode', 's': script, 'v': name})
+       jstap={'a': 'lux', 's': script} if name == 'Luksus' else {'a': 'mode', 's': script, 'v': name})
+    if name == 'Luksus':
+        ELEMENTS[-1]['_xkeys'] = ['cwu_boost']   # odswiez tez przy zmianie hp_cwu_boost (input_text nie wchodzi do keys sam)
 
 # lista statusow
 ROWS = [('mdi:layers-outline', '#29b6f6', 'Priorytet pracy',
@@ -836,6 +844,8 @@ return '<svg viewBox="0 0 484 138" style="position:absolute;inset:0;width:100%;h
             body = re.sub(r"'((?:sensor|binary_sensor|number|switch|select)\.[a-z0-9_]+)'", sub, body)
             ent = REV.get(e.get('entity')) if e.get('entity') else None
             if ent and ent not in keys: keys.append(ent)
+            for k in e.get('_xkeys', []):
+                if k not in keys: keys.append(k)
             t = e.get('tap_action')
             tap = None
             hist = False

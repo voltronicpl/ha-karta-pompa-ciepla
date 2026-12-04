@@ -6,9 +6,10 @@
 # Encje ESP zakladaja domyslne nazwy z v5.3 (sensor.hydrolution_...). Plan offline (v1.34) wymaga ESP v5.5.
 # v1.53: Awaria pradu bierze napiecia sieci z EMS (sensor.ecobss_siec_napiecie_l1..3) i ESP v5.9 (switch.hydrolution_awaria_pradu_z_ha).
 # v1.57: opcja CWU "W domu: Luksus" (input_boolean.hp_cwu_lux_dom, domyslnie WYL.) + binary_sensor.hp_cwu_luksus_w_domu.
+# v1.59: skrypt hp_tryb_luksus (przycisk "Luksus" w Trybie systemu): jednorazowy Luksus CWU, tryb pracy i CO bez zmian.
 # v1.54: encje awarii (napiecia, falownik, tania strefa), prog i opoznienie ustawiane na karcie (input_text/input_number hp_awaria_*).
 # NAPIECIE ponizej (230 V) - do szacowania mocy elektrycznej z pradu jednostki zewn.
-# WERSJA PAKIETU: 1.57 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
+# WERSJA PAKIETU: 1.59 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
 # zolte ostrzezenie, gdy w HA siedzi starszy pakiet. Po wklejeniu: PELNY restart HA.
 # =====================================================================
 
@@ -427,6 +428,7 @@ sensor:
 #   Auto  = tryb pracy Auto, urlop wyl.
 #   CO    = tryb Reczny + ogrzewanie dozwolone, urlop wyl.
 #   CWU   = tryb Reczny + ogrzewanie zablokowane (zostaje tylko CWU), urlop wyl.
+#   Luksus = (v1.59) jednorazowy Luksus CWU (podgrzanie jednorazowe), tryb pracy/CO/urlop bez zmian, konczy sie sam
 #   Urlop = tryb urlopowy wl.
 script:
   hp_tryb_auto:
@@ -524,6 +526,21 @@ script:
       - action: input_text.set_value
         target: {entity_id: input_text.hp_cwu_boost}
         data: {value: ""}
+  # v1.59: przycisk "Luksus": jednorazowe podgrzanie CWU do temp. stop Luksus (53 °C) niezaleznie od taryfy i trybu CWU.
+  #        Pompa sama konczy po zagrzaniu i wraca do swojego trybu CWU; tryb pracy, CO i urlop nie sa ruszane.
+  #        Drugie klikniecie w trakcie = przerwij. Gdy trwa luksus z przycisku CWU (hp_cwu_boost) - nic nie robi.
+  hp_tryb_luksus:
+    alias: "HP tryb Luksus (jednorazowo)"
+    icon: mdi:water-thermometer
+    sequence:
+      - condition: template
+        value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
+      - condition: template
+        value_template: "{{ has_value('select.hydrolution_podgrzanie_cwu_jednorazowe') and states('input_text.hp_cwu_boost') in ['', 'unknown', 'unavailable'] }}"
+      - action: select.select_option
+        target: {entity_id: select.hydrolution_podgrzanie_cwu_jednorazowe}
+        data:
+          option: "{{ 'Jednorazowo' if is_state('select.hydrolution_podgrzanie_cwu_jednorazowe', 'Wylaczone') else 'Wylaczone' }}"
   hp_tryb_urlop:
     alias: "HP tryb Urlop"
     icon: mdi:briefcase-outline

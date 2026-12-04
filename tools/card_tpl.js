@@ -11,7 +11,7 @@
 (() => {
 const VERSION = '__VERSION__';
 // v1.22: wersja pakietu HA (packages/hydrolution_karta.yaml), ktorej oczekuje karta
-const PKG_VER = '1.57';
+const PKG_VER = '1.59';
 // v1.54: domyslna lista blokady w awarii pradu (jak w pakiecie hp_awaria)
 const AW_DEF = 'select.hydrolution_tryb_pracy=Reczny;switch.hydrolution_ogrzewanie_dozwolone=off;switch.hydrolution_grzalka_dozwolona=off;switch.hydrolution_produkcja_cwu=off;number.hydrolution_cyrkulacja_cwu_czas_pracy=1;number.hydrolution_cyrkulacja_cwu_czas_postoju=60';
 const PKG_YAML = __PKGYAML__;   // v1.41: pelna tresc pakietu YAML tej wersji (naprawa starego pliku przez File editor)
@@ -3554,6 +3554,15 @@ class HaKartaPompaCiepla extends HTMLElement {
       const id = E.mode, v = t.v;
       hass.callService('script', 'turn_on', { entity_id: 'script.' + t.s });
       this._waitFor(id, (st) => st[id] && st[id].state === v, node, true);
+      return;
+    }
+    if (t.a === 'lux') {
+      // v1.59: Luksus jednorazowy (podgrzanie jednorazowe pompy) - wl./wyl.; fioletowy do czasu, az pompa zmieni stan podgrzania
+      this._close();
+      const id = E.tmp_lux, s0 = hass.states[id] ? hass.states[id].state : '';
+      // blokada awarii pradu / pompa wylaczona: skrypt nic nie zrobi (warunek w pakiecie), przycisk po 90 s zgasnie na czerwono jak inne tryby
+      hass.callService('script', 'turn_on', { entity_id: 'script.' + t.s });
+      this._waitFor(id, (st) => st[id] && st[id].state !== s0 && st[id].state !== 'unknown' && st[id].state !== 'unavailable', node, true);
       return;
     }
     if (t.a === 'schscroll') { this._close(); if (this._schEl && this._schEl.scrollIntoView) this._schEl.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
