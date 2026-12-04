@@ -11,7 +11,7 @@
 (() => {
 const VERSION = '__VERSION__';
 // v1.22: wersja pakietu HA (packages/hydrolution_karta.yaml), ktorej oczekuje karta
-const PKG_VER = '1.56';
+const PKG_VER = '1.57';
 // v1.54: domyslna lista blokady w awarii pradu (jak w pakiecie hp_awaria)
 const AW_DEF = 'select.hydrolution_tryb_pracy=Reczny;switch.hydrolution_ogrzewanie_dozwolone=off;switch.hydrolution_grzalka_dozwolona=off;switch.hydrolution_produkcja_cwu=off;number.hydrolution_cyrkulacja_cwu_czas_pracy=1;number.hydrolution_cyrkulacja_cwu_czas_postoju=60';
 const PKG_YAML = __PKGYAML__;   // v1.41: pelna tresc pakietu YAML tej wersji (naprawa starego pliku przez File editor)
@@ -384,7 +384,7 @@ class HaKartaPompaCiepla extends HTMLElement {
     if (S.loaded && Date.now() - (S.t || 0) > 300000 && !S.loading) { S.loading = true; this._schLoad().then(() => { S.loading = false; S.t = Date.now(); }); }
     const st = this._hass.states, E = this._E;
     const ids = []; this._schLanes().forEach((l) => { ids.push(l.sch, l.en); if (l.au) ids.push(l.au); l.p.forEach((q) => ids.push(q.e)); });
-    ids.push(E.sch_n, E.sch_hw);
+    ids.push(E.sch_n, E.sch_hw, 'input_boolean.hp_cwu_lux_dom', 'binary_sensor.hp_cwu_luksus_w_domu');
     // v1.39: znacznik ESP + linia "teraz" (tryb CWU w pompie, cyrkulacja, obecnosc)
     ids.push(E.esp_plan, E.esp_cwu, E.esp_cyrk, E.esp_noc, E.esp_grz, E.esp_stat, E.cwu_plan, E.cyrk_plan, E.hwmode, E.hwc_run, E.hwc_still, 'input_text.hp_obecnosc_encje', E.g12_tania, E.cwu_boost); this._obecIds().forEach((i) => ids.push(i));
     // v1.53: awaria pradu (napiecia zaokraglone do 5 V, zeby nie przerysowywac co odczyt)
@@ -445,6 +445,7 @@ class HaKartaPompaCiepla extends HTMLElement {
         return '<label>' + esc(q.l) + '<input type="number" data-a="par" data-e="' + q.e + '" value="' + Number(s.state) + '" min="' + s.attributes.min + '" max="' + s.attributes.max + '" step="' + (s.attributes.step || 1) + '">' + (q.u || '') + '</label>';
       }).join('') + '</div>';
     }
+    if (lane.k === 'cwu') h += this._cwuDomHtml(esc);
     let dr = this._schDraft(lane);
     // v1.46: automatyczne obnizenie CO - okna wprost z planu (sen = odwrotnosc planu cyrkulacji), nawet gdy Nauka jeszcze nie zapisala harmonogramu
     if (lane.k === 'noc' && lk) { const np = this._nocPlan(); if (np) { const o = {}; days.forEach((d, i) => { o[d] = np[i] || []; }); dr = o; } }
@@ -665,6 +666,7 @@ class HaKartaPompaCiepla extends HTMLElement {
     });
     el.addEventListener('change', (ev) => {
       const t = ev.target, a = t.getAttribute && t.getAttribute('data-a'); if (!a) return;
+      if (a === 'cwudom') { const id = 'input_boolean.hp_cwu_lux_dom'; if (this._hass.states[id]) { this._hass.callService('input_boolean', t.checked ? 'turn_on' : 'turn_off', { entity_id: id }); this._espKick(); } return; }
       if (a === 'awtn') { this._hass.callService('input_boolean', t.checked ? 'turn_off' : 'turn_on', { entity_id: this._E.aw_tn }); return; }
       if (a === 'awmode') { if (this._hass.states[this._E.opmode]) this._hass.callService('select', 'select_option', { entity_id: this._E.opmode, option: t.value }); return; }
       if (a === 'awae') { const dlv = t.parentNode && t.parentNode.querySelector('#aw_dlval'); if (dlv) dlv.innerHTML = this._awValOpts(String(t.value).trim()).map((o) => '<option value="' + String(o).replace(/"/g, '&quot;') + '">').join(''); return; }
@@ -700,6 +702,23 @@ class HaKartaPompaCiepla extends HTMLElement {
     });
     h += '<div class="lgh"><span><i style="background:#ffe0ef;height:3px"></i>pompa w trybie CO (priorytet Ogrzewanie)</span><span><i style="background:#ff3b2f;height:10px"></i>praca sprężarki na CO</span></div>';
     return h + '<div class="ft"><span class="hint">Tylko podgląd z historii HA, bez sterowania. Czerwona kreska = teraz.</span></div>';
+  }
+  // v1.57: opcja w harmonogramie CWU: Luksus niezaleznie od taryfy, gdy ktos z osob wskazanych w Nauce jest w domu (domyslnie wyl.)
+  _cwuDomStan() {
+    const st = this._hass.states, sw = st['input_boolean.hp_cwu_lux_dom'], bs = st['binary_sensor.hp_cwu_luksus_w_domu'];
+    const ids = this._obecIds(), home = ids.filter((i) => st[i] && st[i].state === 'home');
+    return { ma: !!sw, on: !!(sw && sw.state === 'on'), akt: bs ? bs.state === 'on' : !!(sw && sw.state === 'on' && home.length), bs: !!bs, ids, home };
+  }
+  _cwuDomHtml(esc) {
+    const D = this._cwuDomStan(), st = this._hass.states;
+    const nm = (i) => (st[i] && st[i].attributes && st[i].attributes.friendly_name) || i;
+    let t;
+    if (!D.ma) t = '<span class="ds">brak <code>input_boolean.hp_cwu_lux_dom</code>: zaktualizuj pakiet do ' + PKG_VER + '</span>';
+    else if (!D.on) t = '<span class="ds">wyłączone: tryb CWU wg taryfy / okien jak dotąd</span>';
+    else if (!D.ids.length) t = '<span class="bad">nie wskazano osób (Nauka → Źródła → Obecność), więc nic nie zmienia</span>';
+    else if (D.akt) t = '<span class="good">teraz Luksus: w domu ' + esc(D.home.map(nm).join(', ') || 'ktoś') + '</span>';
+    else t = '<span>nikogo z wybranych osób nie ma w domu: tryb wg taryfy / okien</span>';
+    return '<div class="now"><label title="Gdy ktoś z osób wybranych w Nauce jest w domu, CWU idzie w Luksus (stop ok. 53°C) w taniej i w drogiej strefie G12. Gdy nikogo nie ma: jak dotąd."><input type="checkbox" data-a="cwudom"' + (D.on ? ' checked' : '') + (D.ma ? '' : ' disabled') + '> <b>W domu: Luksus</b> niezależnie od taryfy, gdy ktoś (z osób z Nauki) jest w domu</label>' + t + '</div>';
   }
   _schAuto(l) { const s = l && l.au && this._hass && this._hass.states[l.au]; return !!(s && s.state === 'on'); }
   _autoAny() { return this._schLanes().some((l) => this._schAuto(l)); }
@@ -3183,6 +3202,8 @@ class HaKartaPompaCiepla extends HTMLElement {
         want = sch && sch.state === 'on' ? sv('input_select.hp_cwu_tryb_w_oknie', 'Luksus') : sv(E.cwu_poza, 'Normalny');
         why = sch && sch.state === 'on' ? 'w oknie' : 'poza oknem'; auName = 'hp_plan_cwu';
       }
+      // v1.57: opcja "W domu: Luksus" i ktos w domu -> Luksus (pakiet: binary_sensor.hp_cwu_luksus_w_domu)
+      if (want && this._cwuDomStan().akt) { want = 'Luksus'; why = 'ktoś w domu (opcja „W domu: Luksus”)'; }
       if (!want) return '<div class="now"><span>Tryb CWU w pompie: <b>' + esc(pump || '–') + '</b> (harmonogram wyłączony, nic go nie zmienia)</span></div>';
       const boost = st[E.cwu_boost] && !/^(unknown|unavailable|)$/.test(st[E.cwu_boost].state);
       const ai = auId(auName), aOff = !ai || st[ai].state !== 'on';

@@ -5,9 +5,10 @@
 #     packages: !include_dir_named packages
 # Encje ESP zakladaja domyslne nazwy z v5.3 (sensor.hydrolution_...). Plan offline (v1.34) wymaga ESP v5.5.
 # v1.53: Awaria pradu bierze napiecia sieci z EMS (sensor.ecobss_siec_napiecie_l1..3) i ESP v5.9 (switch.hydrolution_awaria_pradu_z_ha).
+# v1.57: opcja CWU "W domu: Luksus" (input_boolean.hp_cwu_lux_dom, domyslnie WYL.) + binary_sensor.hp_cwu_luksus_w_domu.
 # v1.54: encje awarii (napiecia, falownik, tania strefa), prog i opoznienie ustawiane na karcie (input_text/input_number hp_awaria_*).
 # NAPIECIE ponizej (230 V) - do szacowania mocy elektrycznej z pradu jednostki zewn.
-# WERSJA PAKIETU: 1.56 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
+# WERSJA PAKIETU: 1.57 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
 # zolte ostrzezenie, gdy w HA siedzi starszy pakiet. Po wklejeniu: PELNY restart HA.
 # =====================================================================
 
@@ -24,6 +25,15 @@ template:
                  | selectattr('state', 'eq', 'on') | list | count > 0)
              or (states.binary_sensor | selectattr('entity_id', 'search', 'interactive') | selectattr('state', 'eq', 'on') | list | count > 0)
              or (states.media_player | selectattr('state', 'in', ['on', 'playing']) | list | count > 0) }}
+  # v1.57: opcja "W domu: Luksus" wlaczona i ktos z osob wskazanych w Nauce (input_text.hp_obecnosc_encje) jest w domu.
+  #        Tylko wskazane osoby (bez zone.home i bez imitacji obecnosci). Pusta lista / osoby niedostepne = off.
+  - binary_sensor:
+      - name: "HP CWU luksus w domu"
+        unique_id: hp_cwu_luksus_w_domu
+        icon: mdi:home-thermometer
+        state: >
+          {{ is_state('input_boolean.hp_cwu_lux_dom', 'on')
+             and (states('input_text.hp_obecnosc_encje').split(',') | map('trim') | select('match', '^(person|device_tracker)[.]') | list) | select('is_state', 'home') | list | count > 0 }}
   # v1.23: taryfa G12 (PGE, standard): tania strefa wg input_text.hp_g12_strefy (domyslnie 22:00-06:00,13:00-15:00),
   #        opcjonalnie So-Nd cala doba (input_boolean.hp_g12_weekend_tani, domyslnie wylaczony)
   # v1.49: jest EMS (binary_sensor.ems_g12_tania_strefa, EMS >= v0.6.68) -> strefa z EMS (lato/zima, czas licznika).
@@ -584,6 +594,10 @@ input_boolean:
   hp_cwu_lux_tania:
     name: "HP auto: CWU luksus jednorazowy w taniej strefie"
     icon: mdi:water-boiler-alert
+  # v1.57: harmonogram CWU - gdy ktos (z osob wskazanych w Nauce) jest w domu, tryb CWU Luksus w taniej i drogiej strefie. Domyslnie WYLACZONY (bez `initial`).
+  hp_cwu_lux_dom:
+    name: "HP CWU: Luksus gdy ktos w domu"
+    icon: mdi:home-thermometer
 
 input_datetime:
   # v1.27: kiedy automatyzacja CWU ostatnio wlaczyla luksus jednorazowy (najwyzej raz na 1,5 h)
@@ -882,7 +896,7 @@ automation:
     mode: restart
     triggers:
       - trigger: state
-        entity_id: [schedule.hp_plan_tryb_cwu, input_select.hp_cwu_tryb_w_oknie, input_select.hp_cwu_tryb_poza, input_boolean.hp_plan_cwu, input_boolean.hp_auto_cwu]
+        entity_id: [schedule.hp_plan_tryb_cwu, input_select.hp_cwu_tryb_w_oknie, input_select.hp_cwu_tryb_poza, input_boolean.hp_plan_cwu, input_boolean.hp_auto_cwu, binary_sensor.hp_cwu_luksus_w_domu]
       - trigger: state
         entity_id: select.hydrolution_tryb_cwu
         from: unavailable
@@ -905,7 +919,8 @@ automation:
         value_template: "{{ has_value('select.hydrolution_tryb_cwu') }}"
     actions:
       - variables:
-          target: "{{ states('input_select.hp_cwu_tryb_w_oknie') if is_state('schedule.hp_plan_tryb_cwu', 'on') else states('input_select.hp_cwu_tryb_poza') }}"
+          # v1.57: opcja "W domu: Luksus" i ktos w domu -> Luksus niezaleznie od okna
+          target: "{{ 'Luksus' if is_state('binary_sensor.hp_cwu_luksus_w_domu', 'on') else (states('input_select.hp_cwu_tryb_w_oknie') if is_state('schedule.hp_plan_tryb_cwu', 'on') else states('input_select.hp_cwu_tryb_poza')) }}"
       - condition: template
         value_template: "{{ states('select.hydrolution_tryb_cwu') != target }}"
       - action: select.select_option
@@ -922,12 +937,13 @@ automation:
   #     poza oknem -> tryb "poza oknem" (domyslnie Normalny: pompa dogrzeje dopiero, gdy woda spadnie ponizej progu Normalnego),
   #     ale gdy do okna zostalo mniej niz hp_cwu_czekaj_min (30 min) -> Ekonomiczny (czeka na tania strefe).
   #     Pusty harmonogram -> okna = binary_sensor.hp_g12_tania_strefa. Dziala tylko przy hp_auto_cwu = on.
+  #     v1.57: binary_sensor.hp_cwu_luksus_w_domu on (opcja wl. + ktos w domu) -> Luksus zawsze (tez w drogiej strefie).
   - id: hp_auto_cwu
     alias: "HP auto: CWU wg taryfy G12"
     mode: restart
     triggers:
       - trigger: state
-        entity_id: [input_boolean.hp_auto_cwu, schedule.hp_plan_tryb_cwu, binary_sensor.hp_g12_tania_strefa, input_number.hp_cwu_czekaj_min, input_select.hp_cwu_tryb_w_oknie, input_select.hp_cwu_tryb_poza, input_select.hp_cwu_tryb_tania, input_boolean.hp_cwu_lux_tania]
+        entity_id: [input_boolean.hp_auto_cwu, schedule.hp_plan_tryb_cwu, binary_sensor.hp_g12_tania_strefa, input_number.hp_cwu_czekaj_min, input_select.hp_cwu_tryb_w_oknie, input_select.hp_cwu_tryb_poza, input_select.hp_cwu_tryb_tania, input_boolean.hp_cwu_lux_tania, binary_sensor.hp_cwu_luksus_w_domu]
       - trigger: state
         entity_id: select.hydrolution_tryb_cwu
         from: unavailable
@@ -957,7 +973,9 @@ automation:
           w_oknie: "{{ states('input_select.hp_cwu_tryb_w_oknie') if states('input_select.hp_cwu_tryb_w_oknie') not in ['unknown', 'unavailable', ''] else 'Luksus' }}"
           poza: "{{ states('input_select.hp_cwu_tryb_poza') if states('input_select.hp_cwu_tryb_poza') not in ['unknown', 'unavailable', ''] else 'Normalny' }}"
           tania: "{{ states('input_select.hp_cwu_tryb_tania') if states('input_select.hp_cwu_tryb_tania') not in ['unknown', 'unavailable', ''] else 'Ekonomiczny' }}"
-          target: "{{ tania if okno else ('Ekonomiczny' if (do_okna | float(9999)) <= czekaj else poza) }}"
+          # v1.57: opcja "W domu: Luksus" i ktos (z osob z Nauki) w domu -> Luksus w taniej i drogiej strefie (bez czekania na tania)
+          dom_lux: "{{ is_state('binary_sensor.hp_cwu_luksus_w_domu', 'on') }}"
+          target: "{{ 'Luksus' if dom_lux else (tania if okno else ('Ekonomiczny' if (do_okna | float(9999)) <= czekaj else poza)) }}"
           bt7: "{{ states('sensor.hydrolution_cwu_gora_bt7') | float(99) }}"
           cel: "{{ states('number.hydrolution_cwu_temp_stop_luksus') | float(53) }}"
           boost: "{{ states('input_text.hp_cwu_boost') not in ['', 'unknown', 'unavailable'] }}"
@@ -1542,7 +1560,7 @@ automation:
     mode: restart
     triggers:
       - trigger: state
-        entity_id: [input_boolean.hp_plan_cwu, input_boolean.hp_auto_cwu, input_boolean.hp_plan_cyrk, input_boolean.hp_auto_cyrk, input_boolean.hp_plan_noc, input_boolean.hp_auto_noc, input_boolean.hp_plan_grz, input_select.hp_cwu_tryb_w_oknie, input_select.hp_cwu_tryb_poza, input_select.hp_cwu_tryb_tania, input_number.hp_cwu_czekaj_min, input_number.hp_cyrk_praca, input_number.hp_cyrk_postoj, input_number.hp_noc_przesuniecie, input_number.hp_dzien_przesuniecie, input_text.hp_g12_strefy, input_boolean.hp_g12_weekend_tani, input_text.hp_cyrk_plan]
+        entity_id: [input_boolean.hp_plan_cwu, input_boolean.hp_auto_cwu, input_boolean.hp_plan_cyrk, input_boolean.hp_auto_cyrk, input_boolean.hp_plan_noc, input_boolean.hp_auto_noc, input_boolean.hp_plan_grz, input_select.hp_cwu_tryb_w_oknie, input_select.hp_cwu_tryb_poza, input_select.hp_cwu_tryb_tania, input_number.hp_cwu_czekaj_min, input_number.hp_cyrk_praca, input_number.hp_cyrk_postoj, input_number.hp_noc_przesuniecie, input_number.hp_dzien_przesuniecie, input_text.hp_g12_strefy, input_boolean.hp_g12_weekend_tani, input_text.hp_cyrk_plan, binary_sensor.hp_cwu_luksus_w_domu]
       # v1.38: zmiana okien harmonogramu (karta zapisuje schedule) -> od razu do ESP
       - trigger: state
         entity_id: [schedule.hp_plan_tryb_cwu, schedule.hp_plan_cyrkulacja_cwu, schedule.hp_plan_obnizenie_co, schedule.hp_plan_grzalka]
@@ -1691,15 +1709,18 @@ automation:
             {%- endfor -%}{%- set ns.h = ns.h ~ '0123456789abcdef'[nb.v] -%}{%- endfor -%}{%- endfor -%}
             {{- ns.h -}}
           lit: "{{ {'Ekonomiczny': 'E', 'Normalny': 'N', 'Luksus': 'L', 'Smart': 'S'} }}"
-          c_in: "{{ lit.get(states('input_select.hp_cwu_tryb_tania') if auto_cwu else states('input_select.hp_cwu_tryb_w_oknie'), 'E' if auto_cwu else 'L') }}"
-          c_out: "{{ lit.get(states('input_select.hp_cwu_tryb_poza'), 'N') }}"
+          # v1.57: opcja "W domu: Luksus" i ktos w domu -> ESP dostaje Luksus w oknie i poza oknem, bez czekania (stan z chwili wysylki;
+          #        wyjscie / powrot osob wysyla plan od nowa, ESP bez HA obecnosci nie zna)
+          dom_lux: "{{ is_state('binary_sensor.hp_cwu_luksus_w_domu', 'on') }}"
+          c_in: "{{ 'L' if dom_lux else lit.get(states('input_select.hp_cwu_tryb_tania') if auto_cwu else states('input_select.hp_cwu_tryb_w_oknie'), 'E' if auto_cwu else 'L') }}"
+          c_out: "{{ 'L' if dom_lux else lit.get(states('input_select.hp_cwu_tryb_poza'), 'N') }}"
           flagi: >-
             {{ '1' if auto_cwu or is_state('input_boolean.hp_plan_cwu', 'on') else '0' -}}
             {{ '1' if is_state('input_boolean.hp_auto_cyrk', 'on') or is_state('input_boolean.hp_plan_cyrk', 'on') else '0' -}}
             {{ '1' if is_state('input_boolean.hp_plan_noc', 'on') or is_state('input_boolean.hp_auto_noc', 'on') else '0' -}}
             {{ '1' if is_state('input_boolean.hp_plan_grz', 'on') else '0' }}
           tresc: >-
-            {{ c_in }},{{ c_out }},{{ (states('input_number.hp_cwu_czekaj_min') | int(30)) if auto_cwu else 0 }},{{ states('input_number.hp_cyrk_praca') | int(60) }},{{ [1, states('input_number.hp_cyrk_postoj') | int(1)] | max }},{{ states('input_number.hp_noc_przesuniecie') | int(0) }},{{ states('input_number.hp_dzien_przesuniecie') | int(0) }},{{ flagi }}
+            {{ c_in }},{{ c_out }},{{ (states('input_number.hp_cwu_czekaj_min') | int(30)) if auto_cwu and not dom_lux else 0 }},{{ states('input_number.hp_cyrk_praca') | int(60) }},{{ [1, states('input_number.hp_cyrk_postoj') | int(1)] | max }},{{ states('input_number.hp_noc_przesuniecie') | int(0) }},{{ states('input_number.hp_dzien_przesuniecie') | int(0) }},{{ flagi }}
           # v1.39: czego brakuje w ESP (porownanie z tym, co ESP ma w sobie)
           braki: >-
             {%- set ns = namespace(b=[]) -%}
