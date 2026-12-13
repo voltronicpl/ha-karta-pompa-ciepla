@@ -379,6 +379,13 @@ Wszystko siedzi w pomocnikach `input_text.hp_awaria_napiecia`, `hp_awaria_falown
 - **Pakiet z karty (tryb: card)** nie siedzi w pliku, tylko karta zakłada go przez API HA. Pasek i Diagnostyka pokazują wtedy „Zainstaluj / napraw pakiet” (co dołoży, co zaktualizuje i błędy), a nie „podmień plik”. Gdy wszystkie elementy są, a została stara wersja, ten sam przycisk ustawia wersję.
 - **„Napraw pakiet (podmień plik)”** szuka pliku pakietu po treści: czyta `configuration.yaml` (czy i skąd są włączone `packages:`), przegląda `packages/` z podkatalogami i plikami o innych nazwach. Znaleziony plik: kopia starego, wgranie nowego, sprawdzenie konfiguracji, restart dopiero po kliknięciu. Nie znalazł: pokazuje, co przeszukał, a w trybie card sam uruchamia „Zainstaluj / napraw pakiet”.
 
+## v1.62: kabel grzejny pod pompą (pakiet 1.62)
+
+- **Zakładka Harmonogram → blok „Kabel grzejny pod pompą”** (pod „Awaria prądu”): przełącznik włącz/wyłącz (domyślnie WYŁĄCZONY), status (Wyłączone / Czuwa / Grzeje, jeszcze X / Przerwa, jeszcze X), temperatura na dworze (BT1) i stan kabla.
+- **⚙ Ustawienia:** encja kabla (switch / light / input_boolean / fan, wpisujesz sam), próg (domyślnie -1 °C), czas grzania (120 min) i przerwy (60 min).
+- **Pakiet robi cykl** (automatyzacja `hp_kabel_grzejny`, co minutę): poniżej progu grzeje 2 h, 1 h przerwy, w kółko. Koniec, gdy BT1 ≥ próg + 0,5 °C (histereza, żeby nie skakał przy -1). Faza i jej start są w pomocnikach (`input_select.hp_kabel_faza`, `input_datetime.hp_kabel_faza_od`), więc po restarcie HA cykl leci dalej. BT1 niedostępny: trwający cykl idzie dalej, nowy się nie zaczyna. Wyłączenie funkcji albo zmiana encji w trakcie = kabel wyłączony. Gdy funkcja czuwa (ciepło), kabla nie rusza.
+- Nowe encje: `input_boolean.hp_kabel_wl`, `input_text.hp_kabel_encja`, `input_number.hp_kabel_prog / hp_kabel_grzanie / hp_kabel_przerwa`, `input_select.hp_kabel_faza`, `input_datetime.hp_kabel_faza_od`.
+
 ## Powiązane repo
 
 - [ems](https://github.com/voltronicpl/ems) – EMS falownika. Daje strefę G12 dla pakietu (`binary_sensor.ems_g12_tania_strefa`) i uczy się zużycia pompy (Ustawienia → Historia do nauki → Pompa ciepła).

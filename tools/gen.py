@@ -130,6 +130,14 @@ E = dict(
     aw_tania='binary_sensor.hp_awaria_tania_strefa',
     aw_tan_def='binary_sensor.ems_g12_tania_strefa',
     aw_akc='input_text.hp_awaria_akcje',  # v1.54: co blokowac w awarii (encja=wartosc;...)
+    # v1.62: kabel grzejny pod pompa (pakiet 1.62, automatyzacja hp_kabel_grzejny); encje kabla w input_text.hp_kabel_encja
+    kb_wl='input_boolean.hp_kabel_wl',
+    kb_enc='input_text.hp_kabel_encja',
+    kb_faza='input_select.hp_kabel_faza',
+    kb_od='input_datetime.hp_kabel_faza_od',
+    kb_prog='input_number.hp_kabel_prog',
+    kb_grz='input_number.hp_kabel_grzanie',
+    kb_prz='input_number.hp_kabel_przerwa',
 )
 
 # cyrkulacja CWU "wlaczona" = nie jest w stanie praca 1 min / postoj 60 min (brak rejestru wl/wyl w SMO40)

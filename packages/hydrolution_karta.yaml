@@ -8,11 +8,13 @@
 # v1.57: opcja CWU "W domu: Luksus" (input_boolean.hp_cwu_lux_dom, domyslnie WYL.) + binary_sensor.hp_cwu_luksus_w_domu.
 # v1.60: obecnosc do "W domu: Luksus" potwierdzona po 15 min (input_boolean.hp_obecnosc_stabilna + automatyzacja hp_obecnosc_stabilna),
 #        skok GPS / chwilowa zmiana listy osob nie przestawia trybu CWU ani planu w ESP. Lista osob = input_text.hp_obecnosc_encje (jedna, wspolna).
+# v1.62: kabel grzejny pod pompa (zakladka Harmonogram): ponizej progu (domyslnie -1 C) cykl 2 h grzanie / 1 h przerwa.
+#        Encje: input_boolean.hp_kabel_wl (domyslnie WYL.), input_text.hp_kabel_encja (encje kabla wpisujesz sam), automatyzacja hp_kabel_grzejny.
 # v1.61: sensor.hp_pakiet_wersja pokazuje wersje pakietu (stal na 1.49). Karta rozumie 1.6 = 1.60 (HA obcina zero na koncu).
 # v1.59: skrypt hp_tryb_luksus (przycisk "Luksus" w Trybie systemu): jednorazowy Luksus CWU, tryb pracy i CO bez zmian.
 # v1.54: encje awarii (napiecia, falownik, tania strefa), prog i opoznienie ustawiane na karcie (input_text/input_number hp_awaria_*).
 # NAPIECIE ponizej (230 V) - do szacowania mocy elektrycznej z pradu jednostki zewn.
-# WERSJA PAKIETU: 1.61 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
+# WERSJA PAKIETU: 1.62 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
 # zolte ostrzezenie, gdy w HA siedzi starszy pakiet. Po wklejeniu: PELNY restart HA.
 # =====================================================================
 
@@ -94,7 +96,7 @@ template:
         unique_id: hp_pakiet_wersja
         icon: mdi:package-variant
         # v1.61: musi byc rowna WERSJI PAKIETU z naglowka (gen.py tego pilnuje). HA pokaze np. 1.70 jako 1.7, karta to rozumie.
-        state: "1.61"
+        state: "1.62"
       # v1.15: temperatura zewnetrzna z czujnika pompy (BT1) do historii nauki krzywej.
       # state_class: measurement => HA trzyma godzinowe statystyki dlugoterminowo (nie kasuje po 10 dniach).
       - name: "HP temperatura zewnetrzna BT1"
@@ -631,6 +633,10 @@ input_boolean:
   hp_obecnosc_stabilna:
     name: "HP obecnosc: ktos w domu (15 min)"
     icon: mdi:home-clock
+  # v1.62: kabel grzejny pod pompa - funkcja wlaczona. Domyslnie WYLACZONA (bez `initial`).
+  hp_kabel_wl:
+    name: "HP kabel grzejny: funkcja wlaczona"
+    icon: mdi:heating-coil
 
 input_datetime:
   # v1.27: kiedy automatyzacja CWU ostatnio wlaczyla luksus jednorazowy (najwyzej raz na 1,5 h)
@@ -674,8 +680,37 @@ input_datetime:
     has_date: true
     has_time: true
     icon: mdi:weather-sunset-up
+  # v1.62: kabel grzejny - od kiedy trwa biezaca faza (grzeje / przerwa); po restarcie HA cykl liczy sie dalej od tej chwili
+  hp_kabel_faza_od:
+    name: "HP kabel grzejny: faza od"
+    has_date: true
+    has_time: true
+    icon: mdi:timer-outline
 
 input_number:
+  # v1.62: kabel grzejny - prog temperatury zewn. (BT1) i czasy cyklu. Wartosc minimalna = domyslna
+  #        (-15 = -1 C, 0 = 120 min grzania / 60 min przerwy), karta wpisuje domyslne przy pierwszym uruchomieniu.
+  hp_kabel_prog:
+    name: "HP kabel grzejny: wlacz ponizej"
+    min: -15
+    max: 5
+    step: 0.5
+    mode: box
+    unit_of_measurement: "°C"
+  hp_kabel_grzanie:
+    name: "HP kabel grzejny: czas grzania"
+    min: 0
+    max: 600
+    step: 5
+    mode: box
+    unit_of_measurement: "min"
+  hp_kabel_przerwa:
+    name: "HP kabel grzejny: czas przerwy"
+    min: 0
+    max: 600
+    step: 5
+    mode: box
+    unit_of_measurement: "min"
   # v1.54: awaria pradu - prog napiecia i opoznienie (0 = domyslne 180 V / 30 s; karta wpisuje je przy pierwszym uruchomieniu)
   hp_awaria_prog:
     name: "HP awaria pradu: prog napiecia"
@@ -852,6 +887,11 @@ input_text:
   hp_energia_kwh_encja:
     name: "HP energia: licznik pradu kWh"
     max: 100
+  # v1.62: encja kabla grzejnego pod pompa (switch / light / input_boolean / fan), wpisujesz sama/sam na karcie albo tutaj w HA.
+  #        Puste = funkcja nic nie przelacza.
+  hp_kabel_encja:
+    name: "HP kabel grzejny: encja kabla"
+    max: 100
 
 input_select:
   hp_cwu_tryb_w_oknie:
@@ -865,6 +905,11 @@ input_select:
   hp_cwu_tryb_tania:
     name: "HP auto: tryb CWU w taniej strefie"
     options: [Ekonomiczny, Normalny, Luksus, Smart]
+  # v1.62: kabel grzejny - biezaca faza cyklu (ustawia automatyzacja hp_kabel_grzejny)
+  hp_kabel_faza:
+    name: "HP kabel grzejny: faza"
+    options: [wylaczony, grzeje, przerwa]
+    icon: mdi:heating-coil
 
 automation:
   # 1) Obnizenie CO: w oknie przesuniecie krzywej = "w oknie", poza oknem = "poza oknem"
@@ -2139,3 +2184,78 @@ automation:
                         - action: "homeassistant.turn_{{ repeat.item.v }}"
                           target: {entity_id: "{{ repeat.item.e }}"}
                           continue_on_error: true
+
+  # v1.62: kabel grzejny pod pompa ciepla (domyslnie WYLACZONY: input_boolean.hp_kabel_wl).
+  #   Na dworze (BT1) ponizej progu (domyslnie -1 C): grzanie 2 h, przerwa 1 h, w kolko. Koniec, gdy BT1 >= prog + 0.5 C (histereza).
+  #   Faza i jej start sa w pomocnikach (input_select.hp_kabel_faza, input_datetime.hp_kabel_faza_od), wiec po restarcie HA cykl idzie dalej.
+  #   BT1 niedostepny: trwajacy cykl leci dalej, nowy sie nie zaczyna. Wylaczenie funkcji / zmiana encji = kabel wylaczony.
+  #   W fazie "wylaczony" automatyzacja nie rusza kabla (mozna go wlaczyc recznie).
+  - id: hp_kabel_grzejny
+    alias: "HP kabel grzejny: cykl grzanie / przerwa ponizej progu"
+    mode: queued
+    max: 5
+    triggers:
+      - trigger: time_pattern
+        minutes: "/1"
+      - trigger: homeassistant
+        event: start
+        id: start
+      - trigger: state
+        entity_id: [input_boolean.hp_kabel_wl, input_number.hp_kabel_prog, input_number.hp_kabel_grzanie, input_number.hp_kabel_przerwa]
+      - trigger: state
+        entity_id: input_text.hp_kabel_encja
+        id: encja
+    actions:
+      - delay: {seconds: "{{ 30 if trigger.id == 'start' else 0 }}"}
+      - variables:
+          e: "{{ states('input_text.hp_kabel_encja') | trim }}"
+          e_ok: "{{ e is match('^(switch|light|input_boolean|fan)[.][a-z0-9_]+$') and expand(e) | count > 0 }}"
+          wl: "{{ is_state('input_boolean.hp_kabel_wl', 'on') }}"
+          t_ok: "{{ has_value('sensor.hydrolution_temperatura_zewnetrzna_bt1') }}"
+          t: "{{ states('sensor.hydrolution_temperatura_zewnetrzna_bt1') | float(99) }}"
+          prog: "{% set p = states('input_number.hp_kabel_prog') | float(-15) %}{{ p if p > -15 else -1 }}"
+          grz: "{% set v = states('input_number.hp_kabel_grzanie') | float(0) %}{{ v if v > 0 else 120 }}"
+          prz: "{% set v = states('input_number.hp_kabel_przerwa') | float(0) %}{{ v if v > 0 else 60 }}"
+          faza: "{{ states('input_select.hp_kabel_faza') if states('input_select.hp_kabel_faza') in ['grzeje', 'przerwa'] else 'wylaczony' }}"
+          minelo: "{{ (now().timestamp() - (state_attr('input_datetime.hp_kabel_faza_od', 'timestamp') | float(0))) / 60 }}"
+          zimno: "{{ t_ok and t < prog }}"
+          cieplo: "{{ t_ok and t >= prog + 0.5 }}"
+          aktywny: "{{ wl and e_ok and (zimno or (faza != 'wylaczony' and not cieplo)) }}"
+          nowa: >-
+            {{ 'wylaczony' if not aktywny else (('przerwa' if minelo >= grz else 'grzeje') if faza == 'grzeje'
+               else (('grzeje' if minelo >= prz else 'przerwa') if faza == 'przerwa' else 'grzeje')) }}
+      # zmieniona encja w trakcie cyklu: stary kabel wylacz
+      - if:
+          - condition: template
+            value_template: >-
+              {{ trigger.id == 'encja' and faza != 'wylaczony' and trigger.from_state is not none and trigger.to_state is not none
+                 and trigger.from_state.state | trim != e and trigger.from_state.state | trim is match('^(switch|light|input_boolean|fan)[.][a-z0-9_]+$') }}
+        then:
+          - action: homeassistant.turn_off
+            target: {entity_id: "{{ trigger.from_state.state | trim }}"}
+            continue_on_error: true
+      - if:
+          - condition: template
+            value_template: "{{ nowa != states('input_select.hp_kabel_faza') }}"
+        then:
+          - action: input_select.select_option
+            target: {entity_id: input_select.hp_kabel_faza}
+            data: {option: "{{ nowa }}"}
+          - action: input_datetime.set_datetime
+            target: {entity_id: input_datetime.hp_kabel_faza_od}
+            data: {timestamp: "{{ now().timestamp() }}"}
+      - if:
+          - condition: template
+            value_template: "{{ e_ok and nowa == 'grzeje' and not is_state(e, 'on') }}"
+        then:
+          - action: homeassistant.turn_on
+            target: {entity_id: "{{ e }}"}
+            continue_on_error: true
+      # przerwa: kabel wylaczony co minute; wylaczony: tylko raz, przy przejsciu (wylaczenie funkcji / cieplej)
+      - if:
+          - condition: template
+            value_template: "{{ e_ok and is_state(e, 'on') and (nowa == 'przerwa' or (nowa == 'wylaczony' and faza != 'wylaczony')) }}"
+        then:
+          - action: homeassistant.turn_off
+            target: {entity_id: "{{ e }}"}
+            continue_on_error: true

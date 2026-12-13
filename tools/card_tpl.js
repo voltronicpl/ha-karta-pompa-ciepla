@@ -11,7 +11,7 @@
 (() => {
 const VERSION = '__VERSION__';
 // v1.22: wersja pakietu HA (packages/hydrolution_karta.yaml), ktorej oczekuje karta
-const PKG_VER = '1.61';
+const PKG_VER = '1.62';
 // v1.61: HA czyta "1.60" z szablonu jako liczbe i pokazuje "1.6" -> wersje z jedna cyfra po kropce dopelniamy zerem (1.6 = 1.60, 1.7 = 1.70, 2.0 = 2.00)
 const verNorm = (v) => { const s = String(v == null ? '' : v).trim(); const m = /^(\d+)(?:\.(\d*))?$/.exec(s); if (!m) return s; const d = m[2] || ''; return m[1] + '.' + (d.length >= 2 ? d : (d + '00').slice(0, 2)); };
 // v1.54: domyslna lista blokady w awarii pradu (jak w pakiecie hp_awaria)
@@ -40,7 +40,7 @@ const POP_CSS = '.el.ok{border-radius:8px;animation:hpok 1.5s ease-out}' +
   '#sch .tabs{display:flex;flex-wrap:wrap;gap:.5em;margin-bottom:1em}#sch .tab{display:flex;align-items:center;gap:.5em}' +
   '#sch .tab.on{background:linear-gradient(180deg,#2b8cf2,#1260bf);border-color:#6ec1ff;font-weight:600}' +
   '#sch .dot{width:.7em;height:.7em;border-radius:50%;background:#59626d}#sch .dot.a{background:#43d343;box-shadow:0 0 6px #43d343}#sch .dot.w{background:#ffb300;box-shadow:0 0 6px #ffb300}' +
-  '#sch .aw{margin:0 0 1em;padding:.6em 1em;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.14)}#sch .aw.al{background:rgba(255,60,40,.16);border-color:rgba(255,90,70,.75)}#sch .aw .lh{margin:0 0 .3em}#sch .aw .v{opacity:.85}#sch .aw label{cursor:pointer}#sch .aw small{display:block;opacity:.7;margin-top:.25em}#sch .aw .wn2{color:#ffd9a0}#sch .aw input:not([type=checkbox]){background:rgba(10,12,16,.85);color:#fff;border:1px solid rgba(110,193,255,.5);border-radius:6px;padding:.3em .5em;font:inherit}#sch .aw .pm{margin:.2em 0 .4em}#sch .aw select{background:rgba(10,12,16,.85);color:#fff;border:1px solid rgba(110,193,255,.5);border-radius:6px;padding:.25em .4em;font:inherit;margin-left:.4em}#sch .aw .cfg{margin-top:.5em;padding-top:.5em;border-top:1px solid rgba(255,255,255,.12);display:grid;gap:.45em}#sch .aw .cfg>div{display:flex;flex-wrap:wrap;align-items:center;gap:.4em}#sch .aw .cfg .k{min-width:8.5em;opacity:.85}#sch .aw .cfg input[type=text],#sch .aw .cfg input:not([type]){min-width:18em;flex:0 1 24em}#sch .aw .cfg input[type=number]{width:5.5em}#sch .aw .chip{display:inline-flex;align-items:center;gap:.3em;padding:.15em .5em;border-radius:999px;background:rgba(255,255,255,.1)}#sch .aw .chip button{padding:0 .35em;line-height:1.2}' +
+  '#sch .aw{margin:0 0 1em;padding:.6em 1em;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.14)}#sch .aw.al{background:rgba(255,60,40,.16);border-color:rgba(255,90,70,.75)}#sch .aw.kb.hot{background:rgba(255,150,40,.12);border-color:rgba(255,170,60,.6)}#sch .aw .lh{margin:0 0 .3em}#sch .aw .v{opacity:.85}#sch .aw label{cursor:pointer}#sch .aw small{display:block;opacity:.7;margin-top:.25em}#sch .aw .wn2{color:#ffd9a0}#sch .aw input:not([type=checkbox]){background:rgba(10,12,16,.85);color:#fff;border:1px solid rgba(110,193,255,.5);border-radius:6px;padding:.3em .5em;font:inherit}#sch .aw .pm{margin:.2em 0 .4em}#sch .aw select{background:rgba(10,12,16,.85);color:#fff;border:1px solid rgba(110,193,255,.5);border-radius:6px;padding:.25em .4em;font:inherit;margin-left:.4em}#sch .aw .cfg{margin-top:.5em;padding-top:.5em;border-top:1px solid rgba(255,255,255,.12);display:grid;gap:.45em}#sch .aw .cfg>div{display:flex;flex-wrap:wrap;align-items:center;gap:.4em}#sch .aw .cfg .k{min-width:8.5em;opacity:.85}#sch .aw .cfg input[type=text],#sch .aw .cfg input:not([type]){min-width:18em;flex:0 1 24em}#sch .aw .cfg input[type=number]{width:5.5em}#sch .aw .chip{display:inline-flex;align-items:center;gap:.3em;padding:.15em .5em;border-radius:999px;background:rgba(255,255,255,.1)}#sch .aw .chip button{padding:0 .35em;line-height:1.2}' +
   '#sch .warn{margin:0 0 1em;padding:.7em 1em;border-radius:8px;background:rgba(255,160,0,.15);border:1px solid rgba(255,180,0,.6);color:#ffd9a0}' +
   '#sch .info{margin:0 0 1em;padding:.7em 1em;border-radius:8px;background:rgba(41,182,246,.12);border:1px solid rgba(41,182,246,.45)}' +
   '#sch .lh{display:flex;flex-wrap:wrap;align-items:center;gap:.6em 1.6em;margin-bottom:.8em}#sch .lh .ds{opacity:.8;flex:1 1 22em}' +
@@ -395,6 +395,11 @@ class HaKartaPompaCiepla extends HTMLElement {
     if (!this._awFill && st[E.aw_akc] && ['', 'unknown'].indexOf(st[E.aw_akc].state) >= 0 && this._hass.user && this._hass.user.is_admin) { this._awFill = true; this._awSet(E.aw_akc, AW_DEF.replace(/\.hydrolution_/g, '.~')); }
     ids.push(E.aw_wl, E.aw_tn, E.aw_stan, E.aw_info, E.aw_siec, E.esp_aw, E.g12_do, E.aw_nap, E.aw_falc, E.aw_tan, E.aw_prog, E.aw_opo, E.aw_tania, E.aw_akc, E.opmode);
     if (awC && awC.f) ids.push(awC.f);
+    // v1.62: kabel grzejny (+ minuta, zeby odliczanie fazy szlo na biezaco)
+    let kbC = null; try { kbC = this._kbEnt(); } catch (e) { kbC = null; }
+    ids.push(E.kb_wl, E.kb_enc, E.kb_faza, E.kb_od, E.kb_prog, E.kb_grz, E.kb_prz, E.bt1);
+    if (kbC && kbC.e) ids.push(kbC.e);
+    if (kbC && kbC.faza !== 'wylaczony') ids.push('min' + Math.floor(Date.now() / 60000));
     const sig = ids.map((i) => (st[i] ? st[i].state + (st[i].attributes && st[i].attributes.next_event || '') : '?')).join('|') +
       '|' + (awC ? awC.v : []).map((i) => { const v = st[i] ? parseFloat(st[i].state) : NaN; return isNaN(v) ? (st[i] ? st[i].state : '?') : Math.round(v / 5); }).join(',');
     const busy = S.drag || (this._schEl.shadowRoot ? false : false) || (this._root && this._root.activeElement && this._schEl.contains(this._root.activeElement));
@@ -411,6 +416,7 @@ class HaKartaPompaCiepla extends HTMLElement {
     const espOn = (st[E.sch_n] && st[E.sch_n].state === 'on') || (st[E.sch_hw] && st[E.sch_hw].state === 'on');
     let h = '<div class="sh"><div class="sht">Harmonogram<small>tydzień, wszystko robi Home Assistant</small></div>';
     h += this._awHtml(esc);
+    h += this._kbHtml(esc);
     // v1.40: info o planie w ESP przeniesione do zakladki Diagnostyka
     if (espOn) h += '<div class="warn">⚠ Na ESP jest włączony własny harmonogram („Harmonogram nocny / CWU aktywny”). Planem ma rządzić Home Assistant, więc wyłącz go, bo będą się gryźć. <button data-a="more" data-e="' + (st[E.sch_n] && st[E.sch_n].state === 'on' ? E.sch_n : E.sch_hw) + '">Pokaż przełącznik</button></div>';
     const coBtn = '<button class="tab' + (S.lane === 'co' ? ' on' : '') + '" data-a="lane" data-k="co" title="Tylko podgląd: kiedy pompa pracowała w trybie CO"><span class="dot"></span>Tryb CO</button>';
@@ -522,6 +528,58 @@ class HaKartaPompaCiepla extends HTMLElement {
     if (s(E.aw_info)) h += '<small>Ostatnio: ' + esc(s(E.aw_info)) + '</small>';
     h += '<small>Awaria = któreś napięcie poniżej ' + C.prog + ' V albo encje niedostępne przez ' + C.opo + ' s. Powrót = sieć OK przez 5 min' + (czeka ? ' i tania strefa' : '') + ', potem tryb sprzed awarii.</small></div>';
     return h;
+  }
+  // v1.62: kabel grzejny pod pompa - pakiet (automatyzacja hp_kabel_grzejny) robi cykl, karta pokazuje i ustawia
+  _kbEnt() {
+    const st = this._hass.states, E = this._E, s = (i) => (st[i] ? String(st[i].state) : '');
+    const e = s(E.kb_enc).trim(), eOk = /^(switch|light|input_boolean|fan)\.[a-z0-9_]+$/.test(e);
+    const p = parseFloat(s(E.kb_prog)), g = parseFloat(s(E.kb_grz)), r = parseFloat(s(E.kb_prz));
+    const f = s(E.kb_faza), od = st[E.kb_od] ? Number(st[E.kb_od].attributes.timestamp) : NaN;
+    return { e: eOk ? e : '', eRaw: e, prog: !isNaN(p) && p > -15 ? p : -1, grz: g > 0 ? g : 120, prz: r > 0 ? r : 60, faza: f === 'grzeje' || f === 'przerwa' ? f : 'wylaczony', od: isNaN(od) ? 0 : od * 1000 };
+  }
+  _kbHtml(esc) {
+    const st = this._hass.states, E = this._E, s = (i) => (st[i] ? st[i].state : undefined);
+    if (!st[E.kb_wl] || !st[E.kb_faza]) return '<div class="aw kb"><div class="lh"><b>Kabel grzejny pod pompą</b><span class="ds">brak encji <code>' + E.kb_wl + '</code>: zaktualizuj pakiet do ' + PKG_VER + '</span></div></div>';
+    const C = this._kbEnt(), on = s(E.kb_wl) === 'on', ks = C.e ? st[C.e] : null, t = st[E.bt1] ? parseFloat(st[E.bt1].state) : NaN;
+    const fm = (m) => { m = Math.max(0, Math.round(m)); return m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '') : m + ' min'; };
+    const zost = (dl) => fm(dl - (Date.now() - C.od) / 60000);
+    const pr = String(C.prog).replace('.', ',');
+    let txt;
+    if (!on) txt = 'Wyłączone';
+    else if (!C.e) txt = 'Wybierz encję kabla w ustawieniach';
+    else if (!ks) txt = 'Brak encji ' + C.e;
+    else if (C.faza === 'grzeje') txt = 'Grzeje, jeszcze ' + zost(C.grz) + ', potem przerwa ' + fm(C.prz);
+    else if (C.faza === 'przerwa') txt = 'Przerwa, jeszcze ' + zost(C.prz) + ', potem grzanie ' + fm(C.grz);
+    else txt = 'Czuwa: włączy się poniżej ' + pr + ' °C';
+    let h = '<div class="aw kb' + (on && C.faza === 'grzeje' ? ' hot' : '') + '"><div class="lh"><button class="tg' + (on ? ' on' : '') + '" data-a="kbwl" title="Włącz / wyłącz automat kabla grzejnego"><i></i></button><b>Kabel grzejny pod pompą</b><span>' + esc(txt) + '</span>' +
+      '<button data-a="kbcfg" title="Encja kabla, próg i czasy">' + (this._kbCfg ? 'Zwiń ustawienia' : '⚙ Ustawienia') + '</button></div>';
+    h += '<div class="v">Na dworze (BT1): ' + (isNaN(t) ? '<i class="wn2">brak</i>' : '<b' + (t < C.prog ? ' style="color:#6ec1ff"' : '') + '>' + t.toFixed(1).replace('.', ',') + '</b> °C') +
+      ' · kabel: ' + (!C.e ? '<i class="wn2">nie wybrany</i>' : !ks ? '<i class="wn2">brak encji</i>' : '<b>' + (ks.state === 'on' ? 'włączony' : ks.state === 'off' ? 'wyłączony' : esc(ks.state)) + '</b> <span style="opacity:.7">(' + esc(ks.attributes.friendly_name || C.e) + ')</span>') + '</div>';
+    if (this._kbCfg) {
+      const ok = (i) => !!st[i];
+      const cand = Object.keys(st).filter((i) => /^(switch|light|input_boolean|fan)\./.test(i) && !/^input_boolean\.hp_/.test(i)).sort();
+      h += '<div class="cfg"><div><span class="k">Encja kabla</span><input list="kb_dle" data-k="kbe" value="' + esc(C.eRaw) + '" placeholder="np. switch.gniazdo_kabel"' + (ok(E.kb_enc) ? '' : ' disabled') + '>' +
+        '<datalist id="kb_dle">' + cand.slice(0, 400).map((i) => '<option value="' + esc(i) + '">' + esc((st[i].attributes && st[i].attributes.friendly_name) || i) + '</option>').join('') + '</datalist>' +
+        '<button data-a="kbeset">Ustaw</button>' + (C.eRaw ? '<button data-a="kbedel" title="Wyczyść (funkcja nic nie przełącza)">Wyczyść</button>' : '') + '</div>';
+      h += '<div><span class="k">Włącz poniżej</span><input type="number" data-a="kbprog" min="-14.5" max="5" step="0.5" value="' + C.prog + '"' + (ok(E.kb_prog) ? '' : ' disabled') + '> °C' +
+        '<span class="k" style="margin-left:1.5em">Grzanie</span><input type="number" data-a="kbgrz" min="5" max="600" step="5" value="' + C.grz + '"' + (ok(E.kb_grz) ? '' : ' disabled') + '> min' +
+        '<span class="k" style="margin-left:1.5em">Przerwa</span><input type="number" data-a="kbprz" min="5" max="600" step="5" value="' + C.prz + '"' + (ok(E.kb_prz) ? '' : ' disabled') + '> min</div>';
+      if (this._kbMsg) h += '<small class="wn2">' + esc(this._kbMsg) + '</small>';
+      h += '</div>';
+    }
+    h += '<small>Poniżej ' + pr + ' °C na dworze: ' + fm(C.grz) + ' grzania, ' + fm(C.prz) + ' przerwy, w kółko. Kończy, gdy zrobi się ' + String(C.prog + 0.5).replace('.', ',') + ' °C lub cieplej. Po restarcie HA cykl leci dalej, po wyłączeniu funkcji kabel się wyłącza.</small></div>';
+    return h;
+  }
+  _kbClick(a, t) {
+    try { if (t.tagName === 'BUTTON') t.blur(); } catch (e) { /* brak */ }
+    const E = this._E, hass = this._hass, box = t.closest('.kb'), x = box && box.querySelector('[data-k="kbe"]'), v = x ? String(x.value || '').trim() : '';
+    if (a === 'kbwl') { if (hass.states[E.kb_wl]) hass.callService('input_boolean', 'toggle', { entity_id: E.kb_wl }); return; }
+    if (a === 'kbcfg') { this._kbCfg = !this._kbCfg; this._kbMsg = ''; this._schRender(); return; }
+    if (a === 'kbedel') { this._kbMsg = ''; this._awSet(E.kb_enc, ''); return; }
+    if (a === 'kbeset') {
+      if (!/^(switch|light|input_boolean|fan)\.[a-z0-9_]+$/.test(v)) { this._kbMsg = 'Podaj encję przełącznika kabla, np. switch.gniazdo_kabel (switch / light / input_boolean / fan).'; this._schRender(); return; }
+      this._kbMsg = hass.states[v] ? '' : 'Uwaga: w HA nie ma teraz ' + v + ', zapisuję mimo to.'; this._awSet(E.kb_enc, v); this._schRender();
+    }
   }
   // v1.55: Wylacz / Wlacz pompe (ta sama blokada co awaria, wg listy "Co blokowac") + tryb pracy
   _awPumpHtml(esc, stan) {
@@ -674,6 +732,7 @@ class HaKartaPompaCiepla extends HTMLElement {
       else if (a === 'awwl') hass.callService('input_boolean', 'toggle', { entity_id: this._E.aw_wl });
       else if (a === 'awnow') hass.callService('input_text', 'set_value', { entity_id: this._E.aw_stan, value: 'przywroc' });
       else if (a.startsWith('aw')) this._awClick(a, t);
+      else if (a.startsWith('kb')) this._kbClick(a, t);
       else if (a === 'mk') this._schCreate();
     });
     el.addEventListener('change', (ev) => {
@@ -682,6 +741,11 @@ class HaKartaPompaCiepla extends HTMLElement {
       if (a === 'awtn') { this._hass.callService('input_boolean', t.checked ? 'turn_off' : 'turn_on', { entity_id: this._E.aw_tn }); return; }
       if (a === 'awmode') { if (this._hass.states[this._E.opmode]) this._hass.callService('select', 'select_option', { entity_id: this._E.opmode, option: t.value }); return; }
       if (a === 'awae') { const dlv = t.parentNode && t.parentNode.querySelector('#aw_dlval'); if (dlv) dlv.innerHTML = this._awValOpts(String(t.value).trim()).map((o) => '<option value="' + String(o).replace(/"/g, '&quot;') + '">').join(''); return; }
+      if (a === 'kbprog' || a === 'kbgrz' || a === 'kbprz') {
+        const v = parseFloat(String(t.value).replace(',', '.')), E = this._E, id = a === 'kbprog' ? E.kb_prog : a === 'kbgrz' ? E.kb_grz : E.kb_prz;
+        if (!isNaN(v) && this._hass.states[id]) this._hass.callService('input_number', 'set_value', { entity_id: id, value: a === 'kbprog' ? Math.max(-14.5, Math.min(5, Math.round(v * 2) / 2)) : Math.max(5, Math.min(600, Math.round(v / 5) * 5)) });
+        return;
+      }
       if (a === 'awprog' || a === 'awopo') { const v = parseFloat(String(t.value).replace(',', '.')), id = a === 'awprog' ? this._E.aw_prog : this._E.aw_opo; if (!isNaN(v) && this._hass.states[id]) this._hass.callService('input_number', 'set_value', { entity_id: id, value: a === 'awprog' ? Math.max(50, Math.min(260, Math.round(v / 5) * 5)) : Math.max(5, Math.min(600, Math.round(v / 5) * 5)) }); return; }
       const l = lane(), dr = this._schDraft(l), hass = this._hass;
       if (a === 'par') {
@@ -1094,6 +1158,7 @@ class HaKartaPompaCiepla extends HTMLElement {
       const DEF = { 'input_number.hp_cwu_lux_max': 60, 'input_number.hp_cwu_czekaj_min': 30, 'input_number.hp_cyrk_po_wyjsciu': 5, 'input_number.hp_cyrk_wymus_min': 60, 'input_number.hp_noc_przesuniecie': -2,
         'input_number.hp_dzien_przesuniecie': 0, 'input_number.hp_cyrk_praca': 60, 'input_number.hp_cyrk_postoj': 1, 'input_text.hp_g12_strefy': '22:00-06:00,13:00-15:00',
         'input_number.hp_awaria_prog': 180, 'input_number.hp_awaria_opoznienie': 30, 'input_text.hp_awaria_akcje': AW_DEF.replace(/\.hydrolution_/g, '.~'),
+        'input_number.hp_kabel_prog': -1, 'input_number.hp_kabel_grzanie': 120, 'input_number.hp_kabel_przerwa': 60,
         'input_select.hp_cwu_tryb_w_oknie': 'Luksus', 'input_select.hp_cwu_tryb_poza': 'Normalny' };
       if (DEF[eid] === undefined) return;
       let s = null; try { s = await hass.callApi('GET', 'states/' + eid); } catch (e) { s = null; }
