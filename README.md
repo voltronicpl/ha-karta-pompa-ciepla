@@ -386,6 +386,12 @@ Wszystko siedzi w pomocnikach `input_text.hp_awaria_napiecia`, `hp_awaria_falown
 - **Pakiet robi cykl** (automatyzacja `hp_kabel_grzejny`, co minutę): poniżej progu grzeje 2 h, 1 h przerwy, w kółko. Koniec, gdy BT1 ≥ próg + 0,5 °C (histereza, żeby nie skakał przy -1). Faza i jej start są w pomocnikach (`input_select.hp_kabel_faza`, `input_datetime.hp_kabel_faza_od`), więc po restarcie HA cykl leci dalej. BT1 niedostępny: trwający cykl idzie dalej, nowy się nie zaczyna. Wyłączenie funkcji albo zmiana encji w trakcie = kabel wyłączony. Gdy funkcja czuwa (ciepło), kabla nie rusza.
 - Nowe encje: `input_boolean.hp_kabel_wl`, `input_text.hp_kabel_encja`, `input_number.hp_kabel_prog / hp_kabel_grzanie / hp_kabel_przerwa`, `input_select.hp_kabel_faza`, `input_datetime.hp_kabel_faza_od`.
 
+## v1.63: ikonka pompy ciepła (na zapas)
+
+- Dodany folder `brand/` z ikonką (`icon.png` 256×256, `icon@2x.png` 512×512, `icon.svg`). Własna grafika: jednostka zewnętrzna z wentylatorem i falami ciepła.
+- Marketplace w HA (2026.11+) na razie pokazuje ikonki tylko integracjom, więc przy karcie Dashboard ikonka się jeszcze nie pojawi. Pliki czekają, aż HA doda ikonki dla kart.
+- Karta i pakiet bez zmian (pakiet dalej 1.62).
+
 ## Powiązane repo
 
 - [ems](https://github.com/voltronicpl/ems) – EMS falownika. Daje strefę G12 dla pakietu (`binary_sensor.ems_g12_tania_strefa`) i uczy się zużycia pompy (Ustawienia → Historia do nauki → Pompa ciepła).
