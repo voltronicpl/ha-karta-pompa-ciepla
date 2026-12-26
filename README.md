@@ -392,6 +392,12 @@ Wszystko siedzi w pomocnikach `input_text.hp_awaria_napiecia`, `hp_awaria_falown
 - Marketplace w HA (2026.11+) na razie pokazuje ikonki tylko integracjom, więc przy karcie Dashboard ikonka się jeszcze nie pojawi. Pliki czekają, aż HA doda ikonki dla kart.
 - Karta i pakiet bez zmian (pakiet dalej 1.62).
 
+## v1.64: napis „Luksus włączony”
+
+- W nagłówku „Tryb systemu” (nad przyciskami) pokazuje się zielony napis **Luksus włączony**, gdy w pompie działa chwilowy luksus (`select.hydrolution_podgrzanie_cwu_jednorazowe`, rejestr 48132). Znika, gdy encja wróci na „Wylaczone”.
+- „Tryb CWU” na liście to osobne ustawienie (47041) i dalej pokazuje swój tryb, np. Ekonomiczny.
+- Pakiet bez zmian (dalej 1.62).
+
 ## Powiązane repo
 
 - [ems](https://github.com/voltronicpl/ems) – EMS falownika. Daje strefę G12 dla pakietu (`binary_sensor.ems_g12_tania_strefa`) i uczy się zużycia pompy (Ustawienia → Historia do nauki → Pompa ciepła).

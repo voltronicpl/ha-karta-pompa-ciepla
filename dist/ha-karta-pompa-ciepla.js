@@ -1,5 +1,5 @@
 /*
- * ha-karta-pompa-ciepla  v1.62
+ * ha-karta-pompa-ciepla  v1.64
  * Karta Home Assistant dla pompy ciepla MHI Hydrolution (NIBE SMO 40) z ESPHome "hydrolution" v5.3.
  * Jeden plik, bez zaleznosci (nie wymaga button-card / apexcharts-card / card-mod).
  *   type: custom:ha-karta-pompa-ciepla
@@ -9,7 +9,7 @@
  * Plik generowany przez tools/gen.py - nie edytuj recznie.
  */
 (() => {
-const VERSION = 'v1.62';
+const VERSION = 'v1.64';
 // v1.22: wersja pakietu HA (packages/hydrolution_karta.yaml), ktorej oczekuje karta
 const PKG_VER = '1.62';
 // v1.61: HA czyta "1.60" z szablonu jako liczbe i pokazuje "1.6" -> wersje z jedna cyfra po kropce dopelniamy zerem (1.6 = 1.60, 1.7 = 1.70, 2.0 = 2.00)
@@ -586,6 +586,13 @@ const a=st(E.mode)==='Urlop';
 // v1.35: zielony = HA/pompa potwierdzila ten tryb (sensor.hp_tryb_systemu); fioletowy (karta JS) = kliknieto, czeka na potwierdzenie
 return '<div class="g" style="border-radius:'+u(7)+';'+(a?'background:linear-gradient(180deg,#34b84f,#1d7f33);border:1px solid #8ee69c;box-shadow:0 0 '+u(12)+' rgba(67,211,67,.6)':'background:rgba(48,54,64,.8)')+'"></div>'
  + C(1621,117,I('mdi:briefcase-outline',24,'#fff')) + C(1621,143,'Urlop',F(15,a?600:400,'#fff'));
+
+}},
+{style:{"left": "89.713%", "top": "6.164%", "width": "9.330%", "height": "3.401%", "transform": "none"},keys:["tmp_lux"],ent:null,tap:null,hist:false,fn:(states,entity,E,H)=>{
+const OX=1500,OY=58;const st=e=>states[e]?states[e].state:undefined;const u=v=>'calc(var(--u)*'+v+')';const F=(s,w,c)=>'font-size:'+u(s)+';font-weight:'+(w||400)+';color:'+(c||'#eef2f6')+';';const B=(x,y,h,c,t)=>'<div style="position:absolute;left:'+u(x-OX)+';top:'+u(y-OY)+';transform:'+t+';white-space:nowrap;'+(c||'')+'">'+h+'</div>';const R=(x,y,h,c)=>B(x,y,h,c,'translate(-100%,-50%)');
+const t=st(E.tmp_lux);
+if(!t||['Wylaczone','unknown','unavailable'].includes(t))return '';
+return R(1650,73,'Luksus włączony',F(14,600,'#7ee04a'));
 
 }},
 {style:{"left": "79.246%", "top": "19.341%", "width": "20.036%", "height": "14.134%", "transform": "none"},keys:["prio", "hwmode", "eladd", "add", "leg", "leg_days"],ent:null,tap:null,hist:false,fn:(states,entity,E,H)=>{

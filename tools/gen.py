@@ -401,6 +401,13 @@ return '<div class="g" style="border-radius:'+u(7)+';'+(a?'background:linear-gra
     if name == 'Luksus':
         ELEMENTS[-1]['_xkeys'] = ['cwu_boost']   # odswiez tez przy zmianie hp_cwu_boost (input_text nie wchodzi do keys sam)
 
+# v1.64: napis w naglowku "Tryb systemu", gdy pompa ma wlaczony chwilowy luksus (48132 != Wylaczone), bez wzgledu na to, kto go wlaczyl
+el(1500, 58, 156, 32, """
+const t=st(@tmp_lux);
+if(!t||['Wylaczone','unknown','unavailable'].includes(t))return '';
+return R(1650,73,'Luksus włączony',F(14,600,'#7ee04a'));
+""")
+
 # lista statusow
 ROWS = [('mdi:layers-outline', '#29b6f6', 'Priorytet pracy',
          "(()=>{const p=st(@prio);return p==='Ogrzewanie'?'CO':p==='Wylaczona'?'Postój':(p||'–')})()", 'prio'),
