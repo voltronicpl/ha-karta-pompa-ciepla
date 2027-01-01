@@ -11,7 +11,7 @@
 (() => {
 const VERSION = '__VERSION__';
 // v1.22: wersja pakietu HA (packages/hydrolution_karta.yaml), ktorej oczekuje karta
-const PKG_VER = '1.65';
+const PKG_VER = '1.66';
 // v1.61: HA czyta "1.60" z szablonu jako liczbe i pokazuje "1.6" -> wersje z jedna cyfra po kropce dopelniamy zerem (1.6 = 1.60, 1.7 = 1.70, 2.0 = 2.00)
 const verNorm = (v) => { const s = String(v == null ? '' : v).trim(); const m = /^(\d+)(?:\.(\d*))?$/.exec(s); if (!m) return s; const d = m[2] || ''; return m[1] + '.' + (d.length >= 2 ? d : (d + '00').slice(0, 2)); };
 // v1.54: domyslna lista blokady w awarii pradu (jak w pakiecie hp_awaria)
@@ -3645,7 +3645,7 @@ class HaKartaPompaCiepla extends HTMLElement {
   // v1.65: wlasny tryb Urlop - okienko: temperatura w domu, wyjazd, powrot, od kiedy znowu normalne CO. Steruje pakiet (automatyzacja hp_urlop).
   _urlop(node) {
     const E = this._E, H = () => this._hass, sv = (k) => { const s = H().states[E[k]]; return s ? String(s.state) : undefined; };
-    if (sv('ur_wl') === undefined || sv('ur_faza') === undefined) {
+    if (sv('ur_wl') === undefined || sv('ur_faza') === undefined || sv('ur_baza') === undefined) {
       this._popup(node, 'Urlop', (b) => { b.innerHTML = '<div class="pn"></div>'; b.firstChild.textContent = 'Brak encji urlopu w HA: zaktualizuj pakiet do ' + PKG_VER + ' (Harmonogram → pasek pakietu).'; });
       return;
     }
@@ -3659,22 +3659,25 @@ class HaKartaPompaCiepla extends HTMLElement {
     const T0 = parseFloat(sv('ur_temp')), do0 = on0 ? ts('ur_do') : 0;
     const trwa = () => ['urlop', 'dogrzewanie', 'woda'].indexOf(sv('ur_faza')) >= 0;
     let wlasne = on0 && ts('ur_grz') !== eve(do0);   // recznie ustawiona godzina nagrzewania
-    const salon = () => { try { return this._nauSalon()[0] || ''; } catch (e) { return ''; } };
+    // v1.66: obecnie ustawiona temperatura = "Chce w domu" z Nauki (puste = 21); krzywa w dol o roznice w pelnych stopniach
+    const baza = () => { const N = this._nau, a = N && N.src && Number(N.src.cel), c = Number(this._nauCfg().cel); return a && isFinite(a) ? a : c && isFinite(c) ? c : 21; };
+    const norm = () => { const n = (x) => { const v = parseFloat(x); return isNaN(v) ? 0 : v; }, s = H().states, on = (k) => s['input_boolean.' + k] && s['input_boolean.' + k].state === 'on'; if (on('hp_plan_noc') || on('hp_auto_noc')) return s['input_number.hp_dzien_przesuniecie'] ? n(s['input_number.hp_dzien_przesuniecie'].state) : 0; const z = String(sv('ur_zapis') || '').split(';'); return n(z.length >= 8 ? z[7] : sv('offset')); };
     const p = this._popup(node, 'Urlop', (b) => {
       b.parentNode.classList.add('ur');
       b.innerHTML = '<div class="ur"><div class="pn sta"></div>' +
-        '<label><span>W domu</span><span class="tm"><button class="dn">▼</button><input class="te" type="number" inputmode="decimal" min="10" max="21" step="0.5"><button class="up">▲</button> °C</span></label>' +
+        '<label><span>W domu</span><span class="tm"><button class="dn">▼</button><input class="te" type="number" inputmode="decimal" min="10" step="1"><button class="up">▲</button> °C</span></label>' +
         '<label><span>Wyjazd</span><input class="od" type="datetime-local"></label><label><span>Powrót</span><input class="do" type="datetime-local"></label>' +
         '<label><span>Nagrzewaj od</span><input class="gr" type="datetime-local"></label><div class="pn sum"></div><div class="pn er"></div></div>' +
         '<div class="ac"><button class="off"></button><button class="go"></button></div>';
       const q = (c) => b.querySelector(c), te = q('.te'), od = q('.od'), dOut = q('.do'), gr = q('.gr');
-      te.value = T0 >= 10 ? T0 : 16;
+      te.value = Math.min(baza(), Math.max(10, T0 >= 10 ? T0 : baza() - 5));
       od.value = loc(on0 ? ts('ur_od') : h1.getTime());
       if (do0) { dOut.value = loc(do0); gr.value = loc(ts('ur_grz')); }
-      const temp = () => { const v = parseFloat(String(te.value).replace(',', '.')); return isNaN(v) ? NaN : Math.round(v * 2) / 2; };
+      const temp = () => { const v = parseFloat(String(te.value).replace(',', '.')); return isNaN(v) ? NaN : baza() - Math.round(baza() - v); };
       const upd = () => {
-        const o = par(od), d = par(dOut), g = par(gr), t = temp(), s = salon(), ss = s ? H().states[s] : null;
-        const er = !(t >= 10 && t <= 21) ? 'Temperatura od 10 do 21 °C.' : !o ? 'Podaj datę i godzinę wyjazdu.' : !d ? 'Podaj datę i godzinę powrotu.' : d <= o ? 'Powrót musi być po wyjeździe.' : d <= Date.now() ? 'Powrót musi być w przyszłości.' : !g ? 'Podaj, od kiedy nagrzewać dom.' : g >= d ? 'Nagrzewanie musi ruszyć przed powrotem.' : '';
+        const o = par(od), d = par(dOut), g = par(gr), t = temp(), B = baza(), nr = norm(), ile = B - t, kr = Math.max(-10, nr - ile), c1 = (v) => String(v).replace('.', ',');
+        te.max = B;
+        const er = !(t >= 10) ? 'Temperatura na urlop: najmniej 10 °C.' : t > B ? 'Nie może być wyższa niż obecnie ustawiona (' + c1(B) + ' °C).' : !o ? 'Podaj datę i godzinę wyjazdu.' : !d ? 'Podaj datę i godzinę powrotu.' : d <= o ? 'Powrót musi być po wyjeździe.' : d <= Date.now() ? 'Powrót musi być w przyszłości.' : !g ? 'Podaj, od kiedy nagrzewać dom.' : g >= d ? 'Nagrzewanie musi ruszyć przed powrotem.' : '';
         q('.er').textContent = er;
         q('.go').disabled = !!er;
         let h = '';
@@ -3684,11 +3687,11 @@ class HaKartaPompaCiepla extends HTMLElement {
           if (g <= o) h += ' <span class="wn">Za krótki wyjazd na obniżanie: dom zostanie na normalnym ogrzewaniu.</span>';
           else if (d - Math.min(g, w) < 864e5) h += ' <span class="wn">Podłogówka nagrzewa się wolno, możesz ustawić wcześniej.</span>';
         }
-        h += ss && !isNaN(parseFloat(ss.state)) ? '<br>Pilnuje czujnik salonu: teraz <b>' + parseFloat(ss.state).toFixed(1).replace('.', ',') + ' °C</b>.' : '<br><span class="wn">Brak czujnika salonu (Nauka → Źródła nauki): krzywa będzie obniżona na stałe, bez pilnowania temperatury.</span>';
+        if (t >= 10 && t <= B) h = 'Teraz ' + c1(B) + ' °C („Chcę w domu” w Nauce), na urlop ' + c1(t) + ' °C: ' + (ile ? '<b>cała krzywa o ' + (nr - kr) + ' w dół</b> (przesunięcie z ' + nr + ' na ' + kr + ').' : '<b>krzywa bez zmian</b>.') + (nr - ile < -10 ? ' <span class="wn">Niżej niż −10 pompa nie zejdzie.</span>' : '') + (h ? '<br>' + h : '');
         q('.sum').innerHTML = h;
       };
-      const stp = (x) => { const v = temp(); te.value = Math.max(10, Math.min(21, (isNaN(v) ? 16 : v) + x)); upd(); };
-      q('.dn').addEventListener('click', (ev) => { ev.preventDefault(); stp(-0.5); }); q('.up').addEventListener('click', (ev) => { ev.preventDefault(); stp(0.5); });
+      const stp = (x) => { const v = temp(), n = (isNaN(v) ? baza() : v) + x; if (n >= 10) te.value = Math.min(baza(), n); upd(); };
+      q('.dn').addEventListener('click', (ev) => { ev.preventDefault(); stp(-1); }); q('.up').addEventListener('click', (ev) => { ev.preventDefault(); stp(1); });
       [te, od].forEach((x) => x.addEventListener('input', upd));
       dOut.addEventListener('input', () => { const d = par(dOut); if (d && !wlasne) gr.value = loc(eve(d)); upd(); });
       gr.addEventListener('input', () => { wlasne = true; upd(); });
@@ -3697,7 +3700,7 @@ class HaKartaPompaCiepla extends HTMLElement {
         q('.go').disabled = true;
         const dt = (k, t) => H().callService('input_datetime', 'set_datetime', { entity_id: E[k], timestamp: Math.round(t / 1000) });
         try {
-          await H().callService('input_text', 'set_value', { entity_id: E.ur_czuj, value: salon() });
+          await H().callService('input_number', 'set_value', { entity_id: E.ur_baza, value: baza() });
           await H().callService('input_number', 'set_value', { entity_id: E.ur_temp, value: temp() });
           await dt('ur_od', par(od)); await dt('ur_do', par(dOut)); await dt('ur_grz', par(gr));
           await H().callService('input_boolean', 'turn_on', { entity_id: E.ur_wl });
@@ -3713,6 +3716,8 @@ class HaKartaPompaCiepla extends HTMLElement {
         this._waitFor(E.ur_faza, (s2) => s2[E.ur_faza] && s2[E.ur_faza].state === 'brak', node, true);
       });
       upd();
+      const N = this._nau;
+      if (N && !N.srcLoaded) this._nauSrcLoad().then(() => { if (!(T0 >= 10)) te.value = Math.max(10, baza() - 5); upd(); });   // "Chce w domu" jeszcze nie wczytane
     });
     p._upd = () => {
       const f = sv('ur_faza'), on = sv('ur_wl') === 'on', q = (c) => p.querySelector(c), pr = sv('prio'), aw = sv('aw_stan');

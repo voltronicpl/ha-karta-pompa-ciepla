@@ -145,7 +145,8 @@ E = dict(
     ur_do='input_datetime.hp_urlop_do',
     ur_grz='input_datetime.hp_urlop_grzanie_od',
     ur_temp='input_number.hp_urlop_temp',
-    ur_czuj='input_text.hp_urlop_czujnik',
+    ur_baza='input_number.hp_urlop_baza',
+    ur_zapis='input_text.hp_urlop_zapis',
     ur_info='input_text.hp_urlop_info',
 )
 

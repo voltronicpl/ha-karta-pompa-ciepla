@@ -10,6 +10,7 @@
 #        skok GPS / chwilowa zmiana listy osob nie przestawia trybu CWU ani planu w ESP. Lista osob = input_text.hp_obecnosc_encje (jedna, wspolna).
 # v1.62: kabel grzejny pod pompa (zakladka Harmonogram): ponizej progu (domyslnie -1 C) cykl 2 h grzanie / 1 h przerwa.
 #        Encje: input_boolean.hp_kabel_wl (domyslnie WYL.), input_text.hp_kabel_encja (encje kabla wpisujesz sam), automatyzacja hp_kabel_grzejny.
+# v1.66: urlop - stale obnizenie krzywej: "Chce w domu" (input_number.hp_urlop_baza) minus temperatura na urlop, nigdy w gore, bez czujnika salonu.
 # v1.65: wlasny tryb Urlop (automatyzacja hp_urlop, encje hp_urlop_*): od wyjazdu CWU, antylegionella i cyrkulacja wylaczone, podlogowka na obnizonej
 #        krzywej wg wybranej temp. w domu; dzien przed powrotem (23:00) normalne CO, 3 h przed powrotem CWU, o godzinie powrotu wszystko jak bylo.
 #        Fabryczny urlop pompy (48043) nie jest juz uzywany. Domyslnie WYLACZONY. ESP bez zmian (v5.9).
@@ -17,7 +18,7 @@
 # v1.59: skrypt hp_tryb_luksus (przycisk "Luksus" w Trybie systemu): jednorazowy Luksus CWU, tryb pracy i CO bez zmian.
 # v1.54: encje awarii (napiecia, falownik, tania strefa), prog i opoznienie ustawiane na karcie (input_text/input_number hp_awaria_*).
 # NAPIECIE ponizej (230 V) - do szacowania mocy elektrycznej z pradu jednostki zewn.
-# WERSJA PAKIETU: 1.65 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
+# WERSJA PAKIETU: 1.66 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
 # zolte ostrzezenie, gdy w HA siedzi starszy pakiet. Po wklejeniu: PELNY restart HA.
 # =====================================================================
 
@@ -99,7 +100,7 @@ template:
         unique_id: hp_pakiet_wersja
         icon: mdi:package-variant
         # v1.61: musi byc rowna WERSJI PAKIETU z naglowka (gen.py tego pilnuje). HA pokaze np. 1.70 jako 1.7, karta to rozumie.
-        state: "1.65"
+        state: "1.66"
       # v1.15: temperatura zewnetrzna z czujnika pompy (BT1) do historii nauki krzywej.
       # state_class: measurement => HA trzyma godzinowe statystyki dlugoterminowo (nie kasuje po 10 dniach).
       - name: "HP temperatura zewnetrzna BT1"
@@ -751,7 +752,15 @@ input_number:
   hp_urlop_temp:
     name: "HP urlop: temperatura w domu"
     min: 9.5
-    max: 21
+    max: 30
+    step: 0.5
+    mode: box
+    unit_of_measurement: "°C"
+  # v1.66: obecnie ustawiona temperatura (karta wpisuje "Chce w domu" z Nauki; 0 = nieustawiona -> 21)
+  hp_urlop_baza:
+    name: "HP urlop: obecnie ustawiona temperatura"
+    min: 0
+    max: 30
     step: 0.5
     mode: box
     unit_of_measurement: "°C"
@@ -863,16 +872,13 @@ input_number:
     unit_of_measurement: "min"
 
 input_text:
-  # v1.65: urlop - nastawy pompy sprzed urlopu, uspione bezpieczniki ESP, czujnik temp. w domu (karta wpisuje salon z Nauki), ostatnie zdarzenie
+  # v1.65: urlop - nastawy pompy sprzed urlopu, uspione bezpieczniki ESP, ostatnie zdarzenie
   hp_urlop_zapis:
     name: "HP urlop: nastawy sprzed urlopu"
     max: 255
   hp_urlop_esp:
     name: "HP urlop: uspione bezpieczniki ESP"
     max: 200
-  hp_urlop_czujnik:
-    name: "HP urlop: czujnik temperatury w domu"
-    max: 100
   hp_urlop_info:
     name: "HP urlop: ostatnie zdarzenie"
     max: 255
@@ -2376,8 +2382,8 @@ automation:
   #   dogrzewanie  od hp_urlop_grzanie_od: normalne przesuniecie krzywej, CWU dalej wyl.
   #   woda         3 h przed powrotem: + CWU (takze w drogiej strefie) i antylegionella
   #   powrot / wylaczenie: nastawy sprzed urlopu, bezpieczniki ESP, potem automaty karty przejmuja swoje.
-  #   Krzywa w urlopie: przesuniecie = normalne - (temp. w domu przy wyjezdzie - cel) - 3 x (temp. teraz - cel), od -10 do normalnego,
-  #   zmiana najwyzej co 30 min. Czujnik padl / milczy > 6 h: samo obnizenie wyliczone przy wyjezdzie (CO nigdy nie jest blokowane).
+  #   Krzywa w urlopie (v1.66): normalne przesuniecie minus (obecnie ustawiona - wybrana na urlop), np. 5 stopni mniej = -5.
+  #   Stala wartosc, bez czujnika i poprawek. Nigdy powyzej normalnego (blokada), najnizej -10 (granica pompy). CO nigdy nie jest blokowane.
   #   Awaria pradu / wylaczona pompa ma pierwszenstwo: urlop czeka i wraca po niej.
   - id: hp_urlop
     alias: "HP urlop: CWU i cyrkulacja wyl., CO obnizone, powrot wg terminu"
@@ -2388,7 +2394,7 @@ automation:
       - trigger: time_pattern
         minutes: "/1"
       - trigger: state
-        entity_id: [input_boolean.hp_urlop_wl, input_datetime.hp_urlop_od, input_datetime.hp_urlop_do, input_datetime.hp_urlop_grzanie_od, input_number.hp_urlop_temp]
+        entity_id: [input_boolean.hp_urlop_wl, input_datetime.hp_urlop_od, input_datetime.hp_urlop_do, input_datetime.hp_urlop_grzanie_od, input_number.hp_urlop_temp, input_number.hp_urlop_baza]
       # po awarii pradu / wlaczeniu pompy od razu wraca blokada urlopu
       - trigger: state
         entity_id: input_text.hp_awaria_stan
@@ -2403,7 +2409,7 @@ automation:
       - delay: {seconds: 2}
       - variables:
           faza: "{{ states('input_select.hp_urlop_faza') }}"
-          ma: "{{ (states('input_text.hp_urlop_zapis').split(';') | count) == 9 }}"
+          ma: "{{ (states('input_text.hp_urlop_zapis').split(';') | count) >= 8 }}"
           chce: >-
             {%- set n = now().timestamp() -%}
             {%- set od = state_attr('input_datetime.hp_urlop_od', 'timestamp') | float(0) -%}
@@ -2445,7 +2451,7 @@ automation:
                 target: {entity_id: input_text.hp_urlop_info}
                 data: {value: "{{ ('Czekam na pompe (' ~ now().strftime('%d.%m %H:%M') ~ '), niedostepne: ' ~ brakuje | join(', '))[:255] }}"}
           - stop: "pompa niedostepna"
-      # wyjazd: zapamietaj nastawy (trwajacy luksus z CO wyl. i wymuszona cyrkulacja nie sa "normalnym" stanem) + temp. w domu
+      # wyjazd: zapamietaj nastawy (trwajacy luksus z CO wyl. i wymuszona cyrkulacja nie sa "normalnym" stanem)
       - if:
           - condition: template
             value_template: "{{ not ma }}"
@@ -2456,9 +2462,8 @@ automation:
               value: >-
                 {%- set boost = states('input_text.hp_cwu_boost') not in ['', 'unknown', 'unavailable'] -%}
                 {%- set wym = (state_attr('input_datetime.hp_cyrk_wymus_do', 'timestamp') | float(0)) > now().timestamp() -%}
-                {%- set t = states(states('input_text.hp_urlop_czujnik') | trim) | float(0) if states('input_text.hp_urlop_czujnik') | trim is match('^sensor[.]') else 0 -%}
                 {{ ['Auto' if boost else states(lista[0]), 'on' if boost else states(lista[1]), states(lista[2]), '1' if wym else states(lista[3]), '60' if wym else states(lista[4]),
-                    states(lista[5]), states(lista[6]), states(lista[7]), t if 5 < t < 35 else 21] | join(';') }}
+                    states(lista[5]), states(lista[6]), states(lista[7])] | join(';') }}
       - variables:
           z: "{{ states('input_text.hp_urlop_zapis').split(';') }}"
           koniec: "{{ chce in ['brak', 'plan'] }}"
@@ -2493,21 +2498,12 @@ automation:
             continue_on_error: true
       - variables:
           cel: "{% set c = states('input_number.hp_urlop_temp') | float(0) %}{{ c if c >= 10 else 16 }}"
-          # temp. w domu albo 0, gdy czujnika brak / milczy > 6 h
-          dom: >-
-            {%- set e = states('input_text.hp_urlop_czujnik') | trim -%}
-            {%- set o = (expand(e) | first | default(none)) if e is match('^sensor[.]') else none -%}
-            {%- set t = o.state | float(0) if o is not none else 0 -%}
-            {{ t if 5 < t < 35 and (now() - o.last_reported).total_seconds() < 21600 else 0 }}
-          teraz_p: "{{ states('number.hydrolution_przesuniecie_krzywej_grzewczej') | float(0) }}"
+          baza: "{% set b = states('input_number.hp_urlop_baza') | float(0) %}{{ b if b >= 10 else 21 }}"
           # swieza faza albo co 10 min: zapis roznic (gdy pompa czegos nie przyjmuje, nie zasypujemy jej co minute)
           swieza: "{{ (now() - states.input_select.hp_urlop_faza.last_changed).total_seconds() < 300 }}"
           pisz: "{{ koniec or swieza or now().minute % 10 == 0 or trigger.platform == 'state' }}"
-          przes: >-
-            {%- set p = (norm - ((z[8] | float(21)) - cel) - (3 * (dom - cel) if dom > 0 else 0)) | round(0) -%}
-            {%- set p = [[p, -10] | max, norm] | min -%}
-            {%- set stare = (now() - states.number.hydrolution_przesuniecie_krzywej_grzewczej.last_changed).total_seconds() > 1800 -%}
-            {{ p if stare or swieza or trigger.platform == 'state' else teraz_p }}
+          # v1.66: tylko w dol (temperatura na urlop wyzsza niz obecna = bez zmian), najnizej -10
+          przes: "{{ [norm - ([baza - cel, 0] | max | round(0)), -10] | max }}"
           bt7: "{{ states('sensor.hydrolution_cwu_gora_bt7') | float(0) }}"
           stop_n: "{{ states('number.hydrolution_cwu_temp_stop_normalny') | float(50) }}"
           nastawy: >-

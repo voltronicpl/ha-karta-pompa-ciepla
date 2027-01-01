@@ -409,6 +409,12 @@ Wszystko siedzi w pomocnikach `input_text.hp_awaria_napiecia`, `hp_awaria_falown
 - Nagłówek „Tryb systemu” pokazuje stan urlopu, a gdy pompa grzeje wodę mimo urlopu: „Uwaga: grzeje wodę!” (na SMO40 rejestr 47387 „Produkcja CWU” może nie działać).
 - Nowe encje: `input_boolean.hp_urlop_wl`, `input_select.hp_urlop_faza`, `input_datetime.hp_urlop_od / hp_urlop_do / hp_urlop_grzanie_od`, `input_number.hp_urlop_temp`, `input_text.hp_urlop_czujnik / hp_urlop_zapis / hp_urlop_esp / hp_urlop_info`, automatyzacja `hp_urlop`.
 
+## v1.66: prostsza krzywa na urlopie (pakiet 1.66)
+
+- **Stałe obniżenie:** obecnie ustawiona temperatura („Chcę w domu” w Nauce, puste = 21 °C) minus temperatura na urlop. 5 stopni mniej = cała krzywa (przesunięcie) o 5 w dół, aż do nagrzewania przed powrotem. Najniżej −10 (granica pompy).
+- **Blokada:** temperatura na urlop nie może być wyższa niż obecnie ustawiona. Pilnuje karta i pakiet, więc urlop nigdy nie podniesie krzywej.
+- **Usunięte:** wyliczanie i poprawki z czujnika salonu oraz `input_text.hp_urlop_czujnik` (jeśli został w HA, nic nie robi). Nowa encja: `input_number.hp_urlop_baza`.
+
 ## Powiązane repo
 
 - [ems](https://github.com/voltronicpl/ems) – EMS falownika. Daje strefę G12 dla pakietu (`binary_sensor.ems_g12_tania_strefa`) i uczy się zużycia pompy (Ustawienia → Historia do nauki → Pompa ciepła).
