@@ -10,11 +10,14 @@
 #        skok GPS / chwilowa zmiana listy osob nie przestawia trybu CWU ani planu w ESP. Lista osob = input_text.hp_obecnosc_encje (jedna, wspolna).
 # v1.62: kabel grzejny pod pompa (zakladka Harmonogram): ponizej progu (domyslnie -1 C) cykl 2 h grzanie / 1 h przerwa.
 #        Encje: input_boolean.hp_kabel_wl (domyslnie WYL.), input_text.hp_kabel_encja (encje kabla wpisujesz sam), automatyzacja hp_kabel_grzejny.
+# v1.65: wlasny tryb Urlop (automatyzacja hp_urlop, encje hp_urlop_*): od wyjazdu CWU, antylegionella i cyrkulacja wylaczone, podlogowka na obnizonej
+#        krzywej wg wybranej temp. w domu; dzien przed powrotem (23:00) normalne CO, 3 h przed powrotem CWU, o godzinie powrotu wszystko jak bylo.
+#        Fabryczny urlop pompy (48043) nie jest juz uzywany. Domyslnie WYLACZONY. ESP bez zmian (v5.9).
 # v1.61: sensor.hp_pakiet_wersja pokazuje wersje pakietu (stal na 1.49). Karta rozumie 1.6 = 1.60 (HA obcina zero na koncu).
 # v1.59: skrypt hp_tryb_luksus (przycisk "Luksus" w Trybie systemu): jednorazowy Luksus CWU, tryb pracy i CO bez zmian.
 # v1.54: encje awarii (napiecia, falownik, tania strefa), prog i opoznienie ustawiane na karcie (input_text/input_number hp_awaria_*).
 # NAPIECIE ponizej (230 V) - do szacowania mocy elektrycznej z pradu jednostki zewn.
-# WERSJA PAKIETU: 1.62 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
+# WERSJA PAKIETU: 1.65 (sensor.hp_pakiet_wersja). Karta porownuje ja z oczekiwana i pokazuje
 # zolte ostrzezenie, gdy w HA siedzi starszy pakiet. Po wklejeniu: PELNY restart HA.
 # =====================================================================
 
@@ -96,7 +99,7 @@ template:
         unique_id: hp_pakiet_wersja
         icon: mdi:package-variant
         # v1.61: musi byc rowna WERSJI PAKIETU z naglowka (gen.py tego pilnuje). HA pokaze np. 1.70 jako 1.7, karta to rozumie.
-        state: "1.62"
+        state: "1.65"
       # v1.15: temperatura zewnetrzna z czujnika pompy (BT1) do historii nauki krzywej.
       # state_class: measurement => HA trzyma godzinowe statystyki dlugoterminowo (nie kasuje po 10 dniach).
       - name: "HP temperatura zewnetrzna BT1"
@@ -275,7 +278,7 @@ template:
         unique_id: hp_tryb_systemu
         icon: mdi:cog-transfer
         state: >
-          {% if is_state('switch.hydrolution_tryb_urlopowy', 'on') %}Urlop
+          {% if states('input_select.hp_urlop_faza') in ['urlop', 'dogrzewanie', 'woda'] or is_state('switch.hydrolution_tryb_urlopowy', 'on') %}Urlop
           {% elif is_state('select.hydrolution_tryb_pracy', 'Auto') %}Auto
           {% elif is_state('switch.hydrolution_ogrzewanie_dozwolone', 'on') %}CO
           {% else %}CWU{% endif %}
@@ -443,7 +446,7 @@ sensor:
 #   CO    = tryb Reczny + ogrzewanie dozwolone, urlop wyl.
 #   CWU   = tryb Reczny + ogrzewanie zablokowane (zostaje tylko CWU), urlop wyl.
 #   Luksus = (v1.59) jednorazowy Luksus CWU (podgrzanie jednorazowe), tryb pracy/CO/urlop bez zmian, konczy sie sam
-#   Urlop = tryb urlopowy wl.
+#   Urlop = (v1.65) wlasny tryb urlop (automatyzacja hp_urlop), termin i temperatura z karty; Auto / CO koncza trwajacy urlop, CWU / Luksus wtedy nie dzialaja
 script:
   hp_tryb_auto:
     alias: "HP tryb Auto"
@@ -452,6 +455,15 @@ script:
       # v1.55: pompa wylaczona (przycisk) albo awaria pradu -> przyciski trybu nic nie robia (najpierw "Wlacz pompe")
       - condition: template
         value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
+      # v1.65: trwajacy urlop -> najpierw koniec urlopu (hp_urlop przywraca nastawy), potem wybrany tryb
+      - if:
+          - condition: template
+            value_template: "{{ states('input_select.hp_urlop_faza') in ['urlop', 'dogrzewanie', 'woda'] }}"
+        then:
+          - action: input_boolean.turn_off
+            target: {entity_id: input_boolean.hp_urlop_wl}
+          - wait_template: "{{ states('input_select.hp_urlop_faza') not in ['urlop', 'dogrzewanie', 'woda'] }}"
+            timeout: {minutes: 5}
       - action: switch.turn_off
         target: {entity_id: switch.hydrolution_tryb_urlopowy}
       - action: select.select_option
@@ -470,6 +482,15 @@ script:
       # v1.55: pompa wylaczona (przycisk) albo awaria pradu -> przyciski trybu nic nie robia (najpierw "Wlacz pompe")
       - condition: template
         value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
+      # v1.65: trwajacy urlop -> najpierw koniec urlopu (hp_urlop przywraca nastawy), potem wybrany tryb
+      - if:
+          - condition: template
+            value_template: "{{ states('input_select.hp_urlop_faza') in ['urlop', 'dogrzewanie', 'woda'] }}"
+        then:
+          - action: input_boolean.turn_off
+            target: {entity_id: input_boolean.hp_urlop_wl}
+          - wait_template: "{{ states('input_select.hp_urlop_faza') not in ['urlop', 'dogrzewanie', 'woda'] }}"
+            timeout: {minutes: 5}
       - action: switch.turn_off
         target: {entity_id: switch.hydrolution_tryb_urlopowy}
       - action: select.select_option
@@ -490,6 +511,9 @@ script:
       # v1.55: pompa wylaczona (przycisk) albo awaria pradu -> przyciski trybu nic nie robia (najpierw "Wlacz pompe")
       - condition: template
         value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
+      # v1.65: w czasie urlopu nie dziala
+      - condition: template
+        value_template: "{{ states('input_select.hp_urlop_faza') not in ['urlop', 'dogrzewanie', 'woda'] }}"
       - action: switch.turn_off
         target: {entity_id: switch.hydrolution_tryb_urlopowy}
       - action: script.hp_cwu_boost_start
@@ -504,6 +528,9 @@ script:
       # v1.55: pompa wylaczona (przycisk) albo awaria pradu -> przyciski trybu nic nie robia (najpierw "Wlacz pompe")
       - condition: template
         value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
+      # v1.65: w czasie urlopu nie dziala
+      - condition: template
+        value_template: "{{ states('input_select.hp_urlop_faza') not in ['urlop', 'dogrzewanie', 'woda'] }}"
       - action: select.select_option
         target: {entity_id: select.hydrolution_podgrzanie_cwu_jednorazowe}
         data: {option: "Jednorazowo"}
@@ -549,6 +576,9 @@ script:
     sequence:
       - condition: template
         value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
+      # v1.65: w czasie urlopu nie dziala
+      - condition: template
+        value_template: "{{ states('input_select.hp_urlop_faza') not in ['urlop', 'dogrzewanie', 'woda'] }}"
       - condition: template
         value_template: "{{ has_value('select.hydrolution_podgrzanie_cwu_jednorazowe') and states('input_text.hp_cwu_boost') in ['', 'unknown', 'unavailable'] }}"
       - action: select.select_option
@@ -562,8 +592,17 @@ script:
       # v1.55: pompa wylaczona (przycisk) albo awaria pradu -> przyciski trybu nic nie robia (najpierw "Wlacz pompe")
       - condition: template
         value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
-      - action: switch.turn_on
-        target: {entity_id: switch.hydrolution_tryb_urlopowy}
+      # v1.65: wlasny urlop zamiast fabrycznego (48043); termin i temperature ustawia okienko na karcie
+      - if:
+          - condition: template
+            value_template: "{{ (state_attr('input_datetime.hp_urlop_do', 'timestamp') | float(0)) > now().timestamp() }}"
+        then:
+          - action: input_boolean.turn_on
+            target: {entity_id: input_boolean.hp_urlop_wl}
+        else:
+          - action: input_text.set_value
+            target: {entity_id: input_text.hp_urlop_info}
+            data: {value: "Najpierw ustaw termin powrotu (przycisk Urlop na karcie)"}
 
 # =====================================================================
 # HARMONOGRAM TYGODNIOWY (blok "Harmonogram" pod mapa karty, od v1.11)
@@ -637,8 +676,28 @@ input_boolean:
   hp_kabel_wl:
     name: "HP kabel grzejny: funkcja wlaczona"
     icon: mdi:heating-coil
+  # v1.65: wlasny tryb Urlop wlaczony (zaplanowany albo trwa). Domyslnie WYLACZONY (bez `initial`), sam sie wylacza o godzinie powrotu.
+  hp_urlop_wl:
+    name: "HP urlop: wlaczony"
+    icon: mdi:briefcase-outline
 
 input_datetime:
+  # v1.65: urlop - wyjazd, powrot i od kiedy znowu normalne CO (karta proponuje 23:00 dzien przed powrotem)
+  hp_urlop_od:
+    name: "HP urlop: wyjazd"
+    has_date: true
+    has_time: true
+    icon: mdi:airplane-takeoff
+  hp_urlop_do:
+    name: "HP urlop: powrot"
+    has_date: true
+    has_time: true
+    icon: mdi:airplane-landing
+  hp_urlop_grzanie_od:
+    name: "HP urlop: normalne CO od"
+    has_date: true
+    has_time: true
+    icon: mdi:radiator
   # v1.27: kiedy automatyzacja CWU ostatnio wlaczyla luksus jednorazowy (najwyzej raz na 1,5 h)
   hp_cwu_boost_ostatnio:
     name: "HP CWU: luksus jednorazowy ostatnio"
@@ -688,6 +747,14 @@ input_datetime:
     icon: mdi:timer-outline
 
 input_number:
+  # v1.65: temperatura w domu na czas urlopu (wartosc minimalna 9.5 = nieustawiona -> 16)
+  hp_urlop_temp:
+    name: "HP urlop: temperatura w domu"
+    min: 9.5
+    max: 21
+    step: 0.5
+    mode: box
+    unit_of_measurement: "°C"
   # v1.62: kabel grzejny - prog temperatury zewn. (BT1) i czasy cyklu. Wartosc minimalna = domyslna
   #        (-15 = -1 C, 0 = 120 min grzania / 60 min przerwy), karta wpisuje domyslne przy pierwszym uruchomieniu.
   hp_kabel_prog:
@@ -796,6 +863,19 @@ input_number:
     unit_of_measurement: "min"
 
 input_text:
+  # v1.65: urlop - nastawy pompy sprzed urlopu, uspione bezpieczniki ESP, czujnik temp. w domu (karta wpisuje salon z Nauki), ostatnie zdarzenie
+  hp_urlop_zapis:
+    name: "HP urlop: nastawy sprzed urlopu"
+    max: 255
+  hp_urlop_esp:
+    name: "HP urlop: uspione bezpieczniki ESP"
+    max: 200
+  hp_urlop_czujnik:
+    name: "HP urlop: czujnik temperatury w domu"
+    max: 100
+  hp_urlop_info:
+    name: "HP urlop: ostatnie zdarzenie"
+    max: 255
   # v1.53: awaria pradu: "" = brak, "awaria", "czekam" (prad wrocil, czeka na tania strefe), "przywroc" (przycisk w karcie), "przywracam"
   # v1.55: "wylacz" (przycisk "Wylacz pompe" w karcie) -> "wylaczona" (blokada jak w awarii, bez samoczynnego powrotu; "Wlacz pompe" = "przywroc")
   hp_awaria_stan:
@@ -894,6 +974,11 @@ input_text:
     max: 100
 
 input_select:
+  # v1.65: urlop - biezaca faza (ustawia automatyzacja hp_urlop)
+  hp_urlop_faza:
+    name: "HP urlop: faza"
+    options: [brak, plan, urlop, dogrzewanie, woda]
+    icon: mdi:briefcase-clock-outline
   hp_cwu_tryb_w_oknie:
     name: "HP plan: tryb CWU w oknie"
     options: [Ekonomiczny, Normalny, Luksus, Smart]
@@ -937,6 +1022,9 @@ automation:
       # v1.53: w trakcie awarii pradu nic nie rusza pompy
       - condition: template
         value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
+      # v1.65: w czasie urlopu steruje tylko hp_urlop
+      - condition: template
+        value_template: "{{ states('input_select.hp_urlop_faza') not in ['urlop', 'dogrzewanie', 'woda'] }}"
       - condition: template
         value_template: "{{ is_state('input_boolean.hp_plan_noc', 'on') or is_state('input_boolean.hp_auto_noc', 'on') }}"
       - condition: template
@@ -974,7 +1062,7 @@ automation:
     mode: restart
     triggers:
       - trigger: state
-        entity_id: [schedule.hp_plan_tryb_cwu, input_select.hp_cwu_tryb_w_oknie, input_select.hp_cwu_tryb_poza, input_boolean.hp_plan_cwu, input_boolean.hp_auto_cwu, binary_sensor.hp_cwu_luksus_w_domu]
+        entity_id: [schedule.hp_plan_tryb_cwu, input_select.hp_cwu_tryb_w_oknie, input_select.hp_cwu_tryb_poza, input_boolean.hp_plan_cwu, input_boolean.hp_auto_cwu, binary_sensor.hp_cwu_luksus_w_domu, input_select.hp_urlop_faza]
       - trigger: state
         entity_id: select.hydrolution_tryb_cwu
         from: unavailable
@@ -984,6 +1072,9 @@ automation:
       # v1.53: w trakcie awarii pradu nic nie rusza pompy
       - condition: template
         value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
+      # v1.65: w czasie urlopu steruje tylko hp_urlop
+      - condition: template
+        value_template: "{{ states('input_select.hp_urlop_faza') not in ['urlop', 'dogrzewanie', 'woda'] }}"
       - condition: state
         entity_id: input_boolean.hp_plan_cwu
         state: "on"
@@ -1033,6 +1124,9 @@ automation:
       # v1.53: w trakcie awarii pradu nic nie rusza pompy
       - condition: template
         value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
+      # v1.65: w czasie urlopu steruje tylko hp_urlop
+      - condition: template
+        value_template: "{{ states('input_select.hp_urlop_faza') not in ['urlop', 'dogrzewanie', 'woda'] }}"
       - condition: state
         entity_id: input_boolean.hp_auto_cwu
         state: "on"
@@ -1098,6 +1192,9 @@ automation:
       # v1.53: w trakcie awarii pradu nic nie rusza pompy
       - condition: template
         value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
+      # v1.65: w czasie urlopu steruje tylko hp_urlop
+      - condition: template
+        value_template: "{{ states('input_select.hp_urlop_faza') not in ['urlop', 'dogrzewanie', 'woda'] }}"
       - condition: template
         value_template: "{{ states('input_text.hp_cwu_boost') not in ['', 'unknown', 'unavailable'] }}"
     actions:
@@ -1127,7 +1224,7 @@ automation:
     mode: restart
     triggers:
       - trigger: state
-        entity_id: [schedule.hp_plan_cyrkulacja_cwu, input_number.hp_cyrk_praca, input_number.hp_cyrk_postoj, input_boolean.hp_plan_cyrk, input_boolean.hp_auto_cyrk]
+        entity_id: [schedule.hp_plan_cyrkulacja_cwu, input_number.hp_cyrk_praca, input_number.hp_cyrk_postoj, input_boolean.hp_plan_cyrk, input_boolean.hp_auto_cyrk, input_select.hp_urlop_faza]
       - trigger: state
         entity_id: input_datetime.hp_cyrk_wymus_do
       - trigger: time
@@ -1141,6 +1238,9 @@ automation:
       # v1.53: w trakcie awarii pradu nic nie rusza pompy
       - condition: template
         value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
+      # v1.65: w czasie urlopu steruje tylko hp_urlop
+      - condition: template
+        value_template: "{{ states('input_select.hp_urlop_faza') not in ['urlop', 'dogrzewanie', 'woda'] }}"
       - condition: state
         entity_id: input_boolean.hp_plan_cyrk
         state: "on"
@@ -1194,7 +1294,7 @@ automation:
         # v1.49: powrot liczy sie dopiero po 2 min w domu (krotkie skoki trackera na 'home' nie wlaczaja cyrkulacji)
         for: {minutes: 2}
       - trigger: state
-        entity_id: [input_text.hp_obecnosc_encje, input_boolean.hp_imitacja_obecnosci]
+        entity_id: [input_text.hp_obecnosc_encje, input_boolean.hp_imitacja_obecnosci, input_select.hp_urlop_faza]
       - trigger: state
         entity_id: number.hydrolution_cyrkulacja_cwu_czas_pracy
         from: unavailable
@@ -1206,6 +1306,9 @@ automation:
       # v1.53: w trakcie awarii pradu nic nie rusza pompy
       - condition: template
         value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
+      # v1.65: w czasie urlopu steruje tylko hp_urlop
+      - condition: template
+        value_template: "{{ states('input_select.hp_urlop_faza') not in ['urlop', 'dogrzewanie', 'woda'] }}"
       - condition: state
         entity_id: input_boolean.hp_auto_cyrk
         state: "on"
@@ -1347,6 +1450,9 @@ automation:
       # v1.53: w trakcie awarii pradu nic nie rusza pompy
       - condition: template
         value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
+      # v1.65: w czasie urlopu steruje tylko hp_urlop
+      - condition: template
+        value_template: "{{ states('input_select.hp_urlop_faza') not in ['urlop', 'dogrzewanie', 'woda'] }}"
       - condition: template
         value_template: "{{ has_value('number.hydrolution_cyrkulacja_cwu_czas_pracy') and has_value('number.hydrolution_cyrkulacja_cwu_czas_postoju') }}"
     actions:
@@ -1619,6 +1725,9 @@ automation:
       # v1.53: w trakcie awarii pradu nic nie rusza pompy
       - condition: template
         value_template: "{{ states('input_text.hp_awaria_stan') not in ['awaria', 'czekam', 'wylaczona'] }}"
+      # v1.65: w czasie urlopu steruje tylko hp_urlop
+      - condition: template
+        value_template: "{{ states('input_select.hp_urlop_faza') not in ['urlop', 'dogrzewanie', 'woda'] }}"
       - condition: state
         entity_id: input_boolean.hp_plan_boost
         state: "on"
@@ -2259,3 +2368,238 @@ automation:
           - action: homeassistant.turn_off
             target: {entity_id: "{{ e }}"}
             continue_on_error: true
+
+  # v1.65: wlasny tryb Urlop (domyslnie WYLACZONY: input_boolean.hp_urlop_wl, termin i temperatura z karty).
+  #   Fazy (input_select.hp_urlop_faza) liczone co minute z samych dat, wiec po restarcie HA faza jest od razu wlasciwa:
+  #   plan         przed wyjazdem, nic nie rusza
+  #   urlop        CWU + antylegionella wyl., cyrkulacja 1/60, CO dozwolone caly czas na obnizonej krzywej
+  #   dogrzewanie  od hp_urlop_grzanie_od: normalne przesuniecie krzywej, CWU dalej wyl.
+  #   woda         3 h przed powrotem: + CWU (takze w drogiej strefie) i antylegionella
+  #   powrot / wylaczenie: nastawy sprzed urlopu, bezpieczniki ESP, potem automaty karty przejmuja swoje.
+  #   Krzywa w urlopie: przesuniecie = normalne - (temp. w domu przy wyjezdzie - cel) - 3 x (temp. teraz - cel), od -10 do normalnego,
+  #   zmiana najwyzej co 30 min. Czujnik padl / milczy > 6 h: samo obnizenie wyliczone przy wyjezdzie (CO nigdy nie jest blokowane).
+  #   Awaria pradu / wylaczona pompa ma pierwszenstwo: urlop czeka i wraca po niej.
+  - id: hp_urlop
+    alias: "HP urlop: CWU i cyrkulacja wyl., CO obnizone, powrot wg terminu"
+    mode: queued
+    max: 5
+    max_exceeded: silent
+    triggers:
+      - trigger: time_pattern
+        minutes: "/1"
+      - trigger: state
+        entity_id: [input_boolean.hp_urlop_wl, input_datetime.hp_urlop_od, input_datetime.hp_urlop_do, input_datetime.hp_urlop_grzanie_od, input_number.hp_urlop_temp]
+      # po awarii pradu / wlaczeniu pompy od razu wraca blokada urlopu
+      - trigger: state
+        entity_id: input_text.hp_awaria_stan
+        to: ""
+    conditions:
+      - condition: template
+        value_template: "{{ states('input_text.hp_awaria_stan') in ['', 'unknown'] }}"
+      - condition: template
+        value_template: "{{ is_state('input_boolean.hp_urlop_wl', 'on') or states('input_select.hp_urlop_faza') != 'brak' }}"
+    actions:
+      # karta zapisuje kilka pol po kolei -> chwila na komplet
+      - delay: {seconds: 2}
+      - variables:
+          faza: "{{ states('input_select.hp_urlop_faza') }}"
+          ma: "{{ (states('input_text.hp_urlop_zapis').split(';') | count) == 9 }}"
+          chce: >-
+            {%- set n = now().timestamp() -%}
+            {%- set od = state_attr('input_datetime.hp_urlop_od', 'timestamp') | float(0) -%}
+            {%- set do = state_attr('input_datetime.hp_urlop_do', 'timestamp') | float(0) -%}
+            {%- set g = state_attr('input_datetime.hp_urlop_grzanie_od', 'timestamp') | float(0) -%}
+            {{ 'brak' if not is_state('input_boolean.hp_urlop_wl', 'on') or n >= do else
+               'plan' if n < od else 'woda' if n >= do - 10800 else 'dogrzewanie' if n >= g else 'urlop' }}
+          lista: ['select.hydrolution_tryb_pracy', 'switch.hydrolution_ogrzewanie_dozwolone', 'switch.hydrolution_produkcja_cwu', 'number.hydrolution_cyrkulacja_cwu_czas_pracy', 'number.hydrolution_cyrkulacja_cwu_czas_postoju', 'select.hydrolution_tryb_cwu', 'switch.hydrolution_antylegionella_okresowe_podgrzewanie', 'number.hydrolution_przesuniecie_krzywej_grzewczej']
+          brakuje: "{{ lista | reject('has_value') | list }}"
+      # przed wyjazdem / anulowany plan: pompy nie ruszamy
+      - if:
+          - condition: template
+            value_template: "{{ chce in ['brak', 'plan'] and not ma }}"
+        then:
+          - if:
+              - condition: template
+                value_template: "{{ faza != chce }}"
+            then:
+              - action: input_select.select_option
+                target: {entity_id: input_select.hp_urlop_faza}
+                data: {option: "{{ chce }}"}
+          - if:
+              - condition: template
+                value_template: "{{ chce == 'brak' and is_state('input_boolean.hp_urlop_wl', 'on') }}"
+            then:
+              - action: input_boolean.turn_off
+                target: {entity_id: input_boolean.hp_urlop_wl}
+          - stop: "urlop nie trwa"
+      # pompa / ESP niedostepne: sprobuje za minute
+      - if:
+          - condition: template
+            value_template: "{{ brakuje | count > 0 }}"
+        then:
+          - if:
+              - condition: template
+                value_template: "{{ not states('input_text.hp_urlop_info').startswith('Czekam na pompe') }}"
+            then:
+              - action: input_text.set_value
+                target: {entity_id: input_text.hp_urlop_info}
+                data: {value: "{{ ('Czekam na pompe (' ~ now().strftime('%d.%m %H:%M') ~ '), niedostepne: ' ~ brakuje | join(', '))[:255] }}"}
+          - stop: "pompa niedostepna"
+      # wyjazd: zapamietaj nastawy (trwajacy luksus z CO wyl. i wymuszona cyrkulacja nie sa "normalnym" stanem) + temp. w domu
+      - if:
+          - condition: template
+            value_template: "{{ not ma }}"
+        then:
+          - action: input_text.set_value
+            target: {entity_id: input_text.hp_urlop_zapis}
+            data:
+              value: >-
+                {%- set boost = states('input_text.hp_cwu_boost') not in ['', 'unknown', 'unavailable'] -%}
+                {%- set wym = (state_attr('input_datetime.hp_cyrk_wymus_do', 'timestamp') | float(0)) > now().timestamp() -%}
+                {%- set t = states(states('input_text.hp_urlop_czujnik') | trim) | float(0) if states('input_text.hp_urlop_czujnik') | trim is match('^sensor[.]') else 0 -%}
+                {{ ['Auto' if boost else states(lista[0]), 'on' if boost else states(lista[1]), states(lista[2]), '1' if wym else states(lista[3]), '60' if wym else states(lista[4]),
+                    states(lista[5]), states(lista[6]), states(lista[7]), t if 5 < t < 35 else 21] | join(';') }}
+      - variables:
+          z: "{{ states('input_text.hp_urlop_zapis').split(';') }}"
+          koniec: "{{ chce in ['brak', 'plan'] }}"
+          # normalne przesuniecie krzywej: przy obnizaniu CO wg planu "poza oknem", inaczej to sprzed urlopu
+          norm: >-
+            {{ states('input_number.hp_dzien_przesuniecie') | float(0) if is_state('input_boolean.hp_plan_noc', 'on') or is_state('input_boolean.hp_auto_noc', 'on') else z[7] | float(0) }}
+      - if:
+          - condition: template
+            value_template: "{{ faza != chce and not koniec }}"
+        then:
+          - action: input_select.select_option
+            target: {entity_id: input_select.hp_urlop_faza}
+            data: {option: "{{ chce }}"}
+          - action: input_text.set_value
+            target: {entity_id: input_text.hp_cwu_boost}
+            data: {value: ""}
+          - action: input_text.set_value
+            target: {entity_id: input_text.hp_urlop_info}
+            data: {value: "{{ now().strftime('%d.%m %H:%M') ~ ' ' ~ {'urlop': 'Urlop: CWU i cyrkulacja wylaczone, CO obnizone', 'dogrzewanie': 'Przed powrotem: normalne CO', 'woda': 'Przed powrotem: grzanie CWU i normalne CO'}[chce] }}"}
+      # bezpieczniki ESP uspione na czas urlopu (inaczej ESP samo wlacza produkcje CWU i cyrkulacje z planu)
+      - variables:
+          esp_on: "{{ ['switch.hydrolution_pilnuj_produkcji_cwu', 'switch.hydrolution_bez_ha_wracaj_do_auto', 'switch.hydrolution_plan_offline_bez_ha'] | select('is_state', 'on') | list }}"
+      - if:
+          - condition: template
+            value_template: "{{ not koniec and esp_on | count > 0 }}"
+        then:
+          - action: input_text.set_value
+            target: {entity_id: input_text.hp_urlop_esp}
+            data: {value: "{{ (states('input_text.hp_urlop_esp').split(',') | select('match', '^switch[.]') | list + esp_on) | unique | join(',') }}"}
+          - action: switch.turn_off
+            target: {entity_id: "{{ esp_on }}"}
+            continue_on_error: true
+      - variables:
+          cel: "{% set c = states('input_number.hp_urlop_temp') | float(0) %}{{ c if c >= 10 else 16 }}"
+          # temp. w domu albo 0, gdy czujnika brak / milczy > 6 h
+          dom: >-
+            {%- set e = states('input_text.hp_urlop_czujnik') | trim -%}
+            {%- set o = (expand(e) | first | default(none)) if e is match('^sensor[.]') else none -%}
+            {%- set t = o.state | float(0) if o is not none else 0 -%}
+            {{ t if 5 < t < 35 and (now() - o.last_reported).total_seconds() < 21600 else 0 }}
+          teraz_p: "{{ states('number.hydrolution_przesuniecie_krzywej_grzewczej') | float(0) }}"
+          # swieza faza albo co 10 min: zapis roznic (gdy pompa czegos nie przyjmuje, nie zasypujemy jej co minute)
+          swieza: "{{ (now() - states.input_select.hp_urlop_faza.last_changed).total_seconds() < 300 }}"
+          pisz: "{{ koniec or swieza or now().minute % 10 == 0 or trigger.platform == 'state' }}"
+          przes: >-
+            {%- set p = (norm - ((z[8] | float(21)) - cel) - (3 * (dom - cel) if dom > 0 else 0)) | round(0) -%}
+            {%- set p = [[p, -10] | max, norm] | min -%}
+            {%- set stare = (now() - states.number.hydrolution_przesuniecie_krzywej_grzewczej.last_changed).total_seconds() > 1800 -%}
+            {{ p if stare or swieza or trigger.platform == 'state' else teraz_p }}
+          bt7: "{{ states('sensor.hydrolution_cwu_gora_bt7') | float(0) }}"
+          stop_n: "{{ states('number.hydrolution_cwu_temp_stop_normalny') | float(50) }}"
+          nastawy: >-
+            {%- if koniec -%}
+            {%- set v = [z[0], z[1], z[2], z[3], z[4], z[5], z[6], norm | string] -%}
+            {%- elif chce == 'woda' -%}
+            {#- woda letnia: Luksus ma wyzszy prog startu, wiec pompa na pewno ruszy; prawie zagrzana -> Normalny -#}
+            {%- set v = [z[0], 'on', 'on', '1', '60', 'Luksus' if bt7 < stop_n - 2 else 'Normalny', z[6], norm | string] -%}
+            {%- else -%}
+            {%- set v = ['Reczny', 'on', 'off', '1', '60', 'Ekonomiczny', 'off', (przes if chce == 'urlop' else norm) | string] -%}
+            {%- endif -%}
+            {%- set ns = namespace(o=[]) -%}
+            {%- for e in lista -%}{%- set ns.o = ns.o + [{'e': e, 'v': v[loop.index0]}] -%}{%- endfor -%}
+            {%- if chce in ['urlop', 'dogrzewanie'] -%}{%- set ns.o = ns.o + [{'e': 'select.hydrolution_podgrzanie_cwu_jednorazowe', 'v': 'Wylaczone'}, {'e': 'switch.hydrolution_tryb_urlopowy', 'v': 'off'}] -%}{%- endif -%}
+            {{ ns.o }}
+      - condition: template
+        value_template: "{{ pisz }}"
+      # zapis roznic; na koniec urlopu z odczytem i powtorka (max 3 proby), bo potem nikt tego nie poprawi
+      - repeat:
+          sequence:
+            - repeat:
+                for_each: "{{ nastawy }}"
+                sequence:
+                  - variables:
+                      d: "{{ repeat.item.e.split('.')[0] }}"
+                      s: "{{ states(repeat.item.e) }}"
+                  - choose:
+                      - conditions: "{{ d == 'select' and has_value(repeat.item.e) and s != repeat.item.v }}"
+                        sequence:
+                          - action: select.select_option
+                            target: {entity_id: "{{ repeat.item.e }}"}
+                            data: {option: "{{ repeat.item.v }}"}
+                            continue_on_error: true
+                          - delay: {seconds: 1}
+                      - conditions: "{{ d == 'number' and has_value(repeat.item.e) and (s | float(-99)) != (repeat.item.v | float(0)) }}"
+                        sequence:
+                          - action: number.set_value
+                            target: {entity_id: "{{ repeat.item.e }}"}
+                            data: {value: "{{ repeat.item.v | float(0) }}"}
+                            continue_on_error: true
+                          - delay: {seconds: 1}
+                      - conditions: "{{ d == 'switch' and has_value(repeat.item.e) and repeat.item.v in ['on', 'off'] and s != repeat.item.v }}"
+                        sequence:
+                          - action: "switch.turn_{{ repeat.item.v }}"
+                            target: {entity_id: "{{ repeat.item.e }}"}
+                            continue_on_error: true
+                          - delay: {seconds: 1}
+            - if:
+                - condition: template
+                  value_template: "{{ koniec }}"
+              then:
+                - delay: {seconds: 15}
+          until:
+            - condition: template
+              value_template: >-
+                {%- set ns = namespace(zle=0) -%}
+                {%- for i in nastawy -%}
+                {%- if (i.e.startswith('number.') and (states(i.e) | float(-99)) != (i.v | float(0))) or (not i.e.startswith('number.') and states(i.e) != i.v) -%}{%- set ns.zle = ns.zle + 1 -%}{%- endif -%}
+                {%- endfor -%}
+                {{ not koniec or repeat.index >= 3 or ns.zle == 0 }}
+      # koniec urlopu: bezpieczniki ESP z powrotem, faza brak -> automaty karty przejmuja swoje
+      - if:
+          - condition: template
+            value_template: "{{ koniec }}"
+        then:
+          - variables:
+              esp_back: "{{ states('input_text.hp_urlop_esp').split(',') | select('match', '^switch[.]') | list }}"
+              zle: >-
+                {%- set ns = namespace(o=[]) -%}
+                {%- for i in nastawy -%}
+                {%- if (i.e.startswith('number.') and (states(i.e) | float(-99)) != (i.v | float(0))) or (not i.e.startswith('number.') and states(i.e) != i.v) -%}{%- set ns.o = ns.o + [i.e.split('hydrolution_')[1]] -%}{%- endif -%}
+                {%- endfor -%}
+                {{ ns.o }}
+          - if:
+              - condition: template
+                value_template: "{{ esp_back | count > 0 }}"
+            then:
+              - action: switch.turn_on
+                target: {entity_id: "{{ esp_back }}"}
+                continue_on_error: true
+          - action: input_text.set_value
+            target: {entity_id: [input_text.hp_urlop_esp, input_text.hp_urlop_zapis]}
+            data: {value: ""}
+          - action: input_text.set_value
+            target: {entity_id: input_text.hp_urlop_info}
+            data: {value: "{{ (now().strftime('%d.%m %H:%M') ~ ' Koniec urlopu, przywrocone nastawy' ~ (', pompa nie przyjela: ' ~ zle | join(', ') if zle | count > 0 else ''))[:255] }}"}
+          - if:
+              - condition: template
+                value_template: "{{ chce == 'brak' and (state_attr('input_datetime.hp_urlop_do', 'timestamp') | float(0)) <= now().timestamp() }}"
+            then:
+              - action: input_boolean.turn_off
+                target: {entity_id: input_boolean.hp_urlop_wl}
+          - action: input_select.select_option
+            target: {entity_id: input_select.hp_urlop_faza}
+            data: {option: "{{ chce }}"}

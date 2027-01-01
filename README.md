@@ -398,6 +398,17 @@ Wszystko siedzi w pomocnikach `input_text.hp_awaria_napiecia`, `hp_awaria_falown
 - „Tryb CWU” na liście to osobne ustawienie (47041) i dalej pokazuje swój tryb, np. Ekonomiczny.
 - Pakiet bez zmian (dalej 1.62).
 
+## v1.65: własny tryb Urlop (pakiet 1.65)
+
+- **Przycisk „Urlop” otwiera okienko:** temperatura w domu (10–21 °C, na start 16), wyjazd, powrót (data i godzina) i od kiedy znowu nagrzewać dom (na start 23:00 dzień przed powrotem). Fabryczny urlop pompy (48043) nie jest już używany. Domyślnie wyłączone.
+- **Od wyjazdu:** ciepła woda i antylegionella wyłączone, cyrkulacja na minimum (1 min pracy / 60 min postoju), ogrzewanie dozwolone cały czas, ale na obniżonej krzywej według czujnika salonu z Nauki (korekta najwyżej co 30 min). Czujnik padł albo milczy ponad 6 h: zostaje obniżenie wyliczone przy wyjeździe.
+- **Przed powrotem:** od ustawionej godziny normalne ogrzewanie, 3 h przed powrotem także woda (również w drogiej strefie) i antylegionella. O godzinie powrotu wraca wszystko jak przed wyjazdem.
+- **W czasie urlopu** stoją harmonogramy i automaty CWU, cyrkulacji i obniżania CO, „W domu: Luksus” oraz bezpieczniki ESP („Pilnuj produkcji CWU”, „Bez HA wracaj do Auto”, „Plan offline”). Po urlopie same wracają. Grzałka bez zmian. ESP zostaje v5.9.
+- „Auto” i „CO” kończą trwający urlop, „CWU” i „Luksus” wtedy nie działają. Awaria prądu i „Wyłącz pompę” mają pierwszeństwo, po nich urlop wraca.
+- **Terminów pilnuje HA.** Po restarcie nadrabia, ale gdy HA nie działa, pompa zostaje na ostatnich ustawieniach.
+- Nagłówek „Tryb systemu” pokazuje stan urlopu, a gdy pompa grzeje wodę mimo urlopu: „Uwaga: grzeje wodę!” (na SMO40 rejestr 47387 „Produkcja CWU” może nie działać).
+- Nowe encje: `input_boolean.hp_urlop_wl`, `input_select.hp_urlop_faza`, `input_datetime.hp_urlop_od / hp_urlop_do / hp_urlop_grzanie_od`, `input_number.hp_urlop_temp`, `input_text.hp_urlop_czujnik / hp_urlop_zapis / hp_urlop_esp / hp_urlop_info`, automatyzacja `hp_urlop`.
+
 ## Powiązane repo
 
 - [ems](https://github.com/voltronicpl/ems) – EMS falownika. Daje strefę G12 dla pakietu (`binary_sensor.ems_g12_tania_strefa`) i uczy się zużycia pompy (Ustawienia → Historia do nauki → Pompa ciepła).

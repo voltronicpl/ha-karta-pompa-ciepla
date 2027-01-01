@@ -138,6 +138,15 @@ E = dict(
     kb_prog='input_number.hp_kabel_prog',
     kb_grz='input_number.hp_kabel_grzanie',
     kb_prz='input_number.hp_kabel_przerwa',
+    # v1.65: wlasny tryb Urlop (pakiet 1.65, automatyzacja hp_urlop)
+    ur_wl='input_boolean.hp_urlop_wl',
+    ur_faza='input_select.hp_urlop_faza',
+    ur_od='input_datetime.hp_urlop_od',
+    ur_do='input_datetime.hp_urlop_do',
+    ur_grz='input_datetime.hp_urlop_grzanie_od',
+    ur_temp='input_number.hp_urlop_temp',
+    ur_czuj='input_text.hp_urlop_czujnik',
+    ur_info='input_text.hp_urlop_info',
 )
 
 # cyrkulacja CWU "wlaczona" = nie jest w stanie praca 1 min / postoj 60 min (brak rejestru wl/wyl w SMO40)
@@ -397,16 +406,23 @@ return '<div class="g" style="border-radius:'+u(7)+';'+(a?'background:linear-gra
  + C(%d,117,I('%s',24,'#fff')) + C(%d,143,'%s',F(15,a?600:400,'#fff'));
 """ % (act, bx + bw / 2, icon, bx + bw / 2, name), template='hp_hit',
        tap={'action': 'call-service', 'service': 'script.turn_on', 'target': {'entity_id': 'script.' + script}},
-       jstap={'a': 'lux', 's': script} if name == 'Luksus' else {'a': 'mode', 's': script, 'v': name})
+       jstap={'a': 'lux', 's': script} if name == 'Luksus' else {'a': 'urlop'} if name == 'Urlop' else {'a': 'mode', 's': script, 'v': name})
     if name == 'Luksus':
         ELEMENTS[-1]['_xkeys'] = ['cwu_boost']   # odswiez tez przy zmianie hp_cwu_boost (input_text nie wchodzi do keys sam)
 
 # v1.64: napis w naglowku "Tryb systemu", gdy pompa ma wlaczony chwilowy luksus (48132 != Wylaczone), bez wzgledu na to, kto go wlaczyl
-el(1500, 58, 156, 32, """
+# v1.65: tu tez stan urlopu (plan / do kiedy / dogrzewanie / woda) i ostrzezenie, gdy pompa grzeje CWU mimo urlopu
+el(1490, 58, 166, 32, """
+const f=st(@ur_faza), d=k=>{const m=/^\\d+-(\\d+)-(\\d+) (\\d+:\\d+)/.exec(st(k)||'');return m?(+m[2])+'.'+m[1]+' '+m[3]:'';};
+if(['urlop','dogrzewanie'].includes(f)&&st(@prio)==='CWU')return R(1650,73,'Uwaga: grzeje wodę!',F(14,600,'#ffb300'));
+if(f==='urlop')return R(1650,73,'Urlop do '+d(@ur_do),F(14,600,'#7ee04a'));
+if(f==='dogrzewanie')return R(1650,73,'Urlop: nagrzewa dom',F(14,600,'#7ee04a'));
+if(f==='woda')return R(1650,73,'Urlop: dom i woda',F(14,600,'#7ee04a'));
 const t=st(@tmp_lux);
-if(!t||['Wylaczone','unknown','unavailable'].includes(t))return '';
-return R(1650,73,'Luksus włączony',F(14,600,'#7ee04a'));
+if(t&&!['Wylaczone','unknown','unavailable'].includes(t))return R(1650,73,'Luksus włączony',F(14,600,'#7ee04a'));
+return f==='plan'?R(1650,73,'Urlop od '+d(@ur_od),F(14,600,'#6ec1ff')):'';
 """)
+ELEMENTS[-1]['_xkeys'] = ['ur_faza', 'ur_od', 'ur_do']
 
 # lista statusow
 ROWS = [('mdi:layers-outline', '#29b6f6', 'Priorytet pracy',

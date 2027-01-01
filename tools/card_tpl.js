@@ -11,7 +11,7 @@
 (() => {
 const VERSION = '__VERSION__';
 // v1.22: wersja pakietu HA (packages/hydrolution_karta.yaml), ktorej oczekuje karta
-const PKG_VER = '1.62';
+const PKG_VER = '1.65';
 // v1.61: HA czyta "1.60" z szablonu jako liczbe i pokazuje "1.6" -> wersje z jedna cyfra po kropce dopelniamy zerem (1.6 = 1.60, 1.7 = 1.70, 2.0 = 2.00)
 const verNorm = (v) => { const s = String(v == null ? '' : v).trim(); const m = /^(\d+)(?:\.(\d*))?$/.exec(s); if (!m) return s; const d = m[2] || ''; return m[1] + '.' + (d.length >= 2 ? d : (d + '00').slice(0, 2)); };
 // v1.54: domyslna lista blokady w awarii pradu (jak w pakiecie hp_awaria)
@@ -104,6 +104,7 @@ const NAU_CSS = '#pk{margin:0;padding:.55em 1em;background:rgba(255,160,0,.16);b
   '.lg i.L,.lgm i.L{background:#ff4fa3}.lg i.N,.lgm i.N{background:#9e7bff}.lg i.E,.lgm i.E{background:#43d343}.lg i.S,.lgm i.S{background:#26c6da}' +
   '#sch .lgm{display:flex;flex-wrap:wrap;gap:.3em 1.2em;margin:.5em 0 0 3.2em;opacity:.8;font-size:.9em}#sch .lgm i{display:inline-block;width:1.4em;height:.7em;border-radius:3px;margin-right:.4em;vertical-align:middle}' +
   '.pp .pr2 .tg{position:relative;flex:0 0 auto;width:58px;height:30px;border-radius:999px;background:#4a525e;border:none;padding:0;cursor:pointer}.pp .pr2 .tg i{position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .15s}.pp .pr2 .tg.on{background:linear-gradient(180deg,#36a3ff,#1a7fe0)}.pp .pr2 .tg.on i{left:31px}' +
+  '.pp.ur{max-width:330px;width:330px}.pp .ur label{display:flex;align-items:center;justify-content:space-between;gap:.6em;margin:.45em 0}.pp .ur input{font:inherit;color:#fff;color-scheme:dark;background:rgba(10,12,16,.85);border:1px solid rgba(110,193,255,.5);border-radius:6px;padding:.4em .5em;box-sizing:border-box;min-width:0;width:15em}.pp .ur input.bad{border-color:#ff5a46}.pp .ur .tm{display:flex;align-items:center;gap:.35em}.pp .ur .tm input{width:4.6em;text-align:center}.pp .ur .tm button{width:2.3em;height:2.3em}.pp .ur .wn{color:#ffd9a0;opacity:1}.pp .ur .er{color:#ff8a7a;opacity:1}.pp .ur .pn{max-width:none}.pp .ac button.go{background:linear-gradient(180deg,#2b8cf2,#1260bf);font-weight:600}.pp .ac button[disabled]{opacity:.45;cursor:default}' +
   '.pp .pn{opacity:.75;font-size:.85em;margin:.4em 0;max-width:22em;line-height:1.3}.pp .pr2{display:flex;align-items:center;justify-content:space-between;gap:1em;margin:.35em 0}' +
   '#tb{display:flex;gap:.5em;padding-top:.8em;background:#0e1013}#tb button{font:inherit;font-size:1.05em;color:#eef2f6;cursor:pointer;border:1px solid rgba(255,255,255,.16);background:rgba(62,70,82,.85);border-radius:8px 8px 0 0;padding:.5em 1.4em}' +
   '#tb button.on{background:linear-gradient(180deg,#2b8cf2,#1260bf);border-color:#6ec1ff;font-weight:600}' +
@@ -1158,7 +1159,7 @@ class HaKartaPompaCiepla extends HTMLElement {
       const DEF = { 'input_number.hp_cwu_lux_max': 60, 'input_number.hp_cwu_czekaj_min': 30, 'input_number.hp_cyrk_po_wyjsciu': 5, 'input_number.hp_cyrk_wymus_min': 60, 'input_number.hp_noc_przesuniecie': -2,
         'input_number.hp_dzien_przesuniecie': 0, 'input_number.hp_cyrk_praca': 60, 'input_number.hp_cyrk_postoj': 1, 'input_text.hp_g12_strefy': '22:00-06:00,13:00-15:00',
         'input_number.hp_awaria_prog': 180, 'input_number.hp_awaria_opoznienie': 30, 'input_text.hp_awaria_akcje': AW_DEF.replace(/\.hydrolution_/g, '.~'),
-        'input_number.hp_kabel_prog': -1, 'input_number.hp_kabel_grzanie': 120, 'input_number.hp_kabel_przerwa': 60,
+        'input_number.hp_kabel_prog': -1, 'input_number.hp_kabel_grzanie': 120, 'input_number.hp_kabel_przerwa': 60, 'input_number.hp_urlop_temp': 16,
         'input_select.hp_cwu_tryb_w_oknie': 'Luksus', 'input_select.hp_cwu_tryb_poza': 'Normalny' };
       if (DEF[eid] === undefined) return;
       let s = null; try { s = await hass.callApi('GET', 'states/' + eid); } catch (e) { s = null; }
@@ -3615,6 +3616,7 @@ class HaKartaPompaCiepla extends HTMLElement {
         const st = this._hass.states;
         // v1.55: pompa wylaczona przyciskiem / awaria pradu -> tu nic nie zmieniamy (HA i tak by cofnelo)
         if (st[E.aw_stan] && ['wylaczona', 'wylacz', 'awaria', 'czekam'].indexOf(st[E.aw_stan].state) >= 0) return;
+        if (st[E.ur_faza] && ['urlop', 'dogrzewanie', 'woda'].indexOf(st[E.ur_faza].state) >= 0) return;   // v1.65
         if (x.hasAttribute('data-o')) {
           const o = x.getAttribute('data-o'); if (st[E.opmode].state === o) return;
           hass.callService('select', 'select_option', { entity_id: E.opmode, option: o });
@@ -3631,12 +3633,98 @@ class HaKartaPompaCiepla extends HTMLElement {
       const st = this._hass.states, m = st[E.opmode] ? st[E.opmode].state : '', pr = st[E.prio] ? st[E.prio].state : '–';
       const aws = st[E.aw_stan] ? st[E.aw_stan].state : '';
       p.querySelector('.now').textContent = 'Teraz pompa robi: ' + (pr === 'Ogrzewanie' ? 'CO' : pr === 'Wylaczona' ? 'postój' : pr) + ' · tryb pracy: ' + (m || '–') + (st[E.cwu_boost] && st[E.cwu_boost].state ? ' · luksus jednorazowy trwa (CO wstrzymane)' : '') +
-        (aws === 'wylaczona' || aws === 'wylacz' ? ' · POMPA WYŁĄCZONA przyciskiem: włącz ją w zakładce Harmonogram (blok „Awaria prądu”)' : aws === 'awaria' || aws === 'czekam' ? ' · AWARIA PRĄDU: pompa zablokowana' : '');
+        (aws === 'wylaczona' || aws === 'wylacz' ? ' · POMPA WYŁĄCZONA przyciskiem: włącz ją w zakładce Harmonogram (blok „Awaria prądu”)' : aws === 'awaria' || aws === 'czekam' ? ' · AWARIA PRĄDU: pompa zablokowana' : '') + (st[E.ur_faza] && ['urlop', 'dogrzewanie', 'woda'].indexOf(st[E.ur_faza].state) >= 0 ? ' · TRWA URLOP: trybem steruje urlop, zakończysz go przyciskiem „Urlop”' : '');
       p.querySelector('.ls').innerHTML = [['Auto', 'Auto'], ['Reczny', 'Ręcznie']].map(([o, l]) => '<button class="op' + (m === o ? ' on' : '') + '" data-o="' + o + '">' + l + '</button>').join('') +
         (m === 'Tylko grzalka' ? '<button class="op on" data-o="Tylko grzalka">Tylko grzałka</button>' : '');
       const man = m === 'Reczny' || m === 'Tylko grzalka';
       const row = (k, l) => { const s = st[E[k]]; if (!s) return '<div class="pr2"><span>' + l + '</span><i>brak encji</i></div>'; return '<div class="pr2"><span>' + l + ': <b>' + (s.state === 'on' ? 'wł.' : 'wył.') + '</b></span><button class="tg' + (s.state === 'on' ? ' on' : '') + '" data-s="' + k + '"><i></i></button></div>'; };
       p.querySelector('.man').innerHTML = man ? row('heat_ok', 'CO (ogrzewanie dozwolone)') + row('hw_prod', 'CWU (produkcja CWU)') : '';
+    };
+    p._upd();
+  }
+  // v1.65: wlasny tryb Urlop - okienko: temperatura w domu, wyjazd, powrot, od kiedy znowu normalne CO. Steruje pakiet (automatyzacja hp_urlop).
+  _urlop(node) {
+    const E = this._E, H = () => this._hass, sv = (k) => { const s = H().states[E[k]]; return s ? String(s.state) : undefined; };
+    if (sv('ur_wl') === undefined || sv('ur_faza') === undefined) {
+      this._popup(node, 'Urlop', (b) => { b.innerHTML = '<div class="pn"></div>'; b.firstChild.textContent = 'Brak encji urlopu w HA: zaktualizuj pakiet do ' + PKG_VER + ' (Harmonogram → pasek pakietu).'; });
+      return;
+    }
+    const ts = (k) => { const s = H().states[E[k]], v = s && s.attributes ? Number(s.attributes.timestamp) * 1000 : NaN; return isNaN(v) ? 0 : v; };
+    const p2 = (n) => String(n).padStart(2, '0');
+    const loc = (t) => { const d = new Date(t); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + 'T' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+    const par = (x) => { const v = x.value ? new Date(x.value).getTime() : NaN; return isNaN(v) ? 0 : v; };
+    const fm = (t) => { const d = new Date(t); return ['nd', 'pn', 'wt', 'śr', 'cz', 'pt', 'sb'][d.getDay()] + ' ' + d.getDate() + '.' + p2(d.getMonth() + 1) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+    const eve = (t) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, 23, 0).getTime(); };   // 23:00 dzien przed powrotem
+    const on0 = sv('ur_wl') === 'on', now = Date.now(), h1 = new Date(now); h1.setHours(h1.getHours() + 1, 0, 0, 0);
+    const T0 = parseFloat(sv('ur_temp')), do0 = on0 ? ts('ur_do') : 0;
+    const trwa = () => ['urlop', 'dogrzewanie', 'woda'].indexOf(sv('ur_faza')) >= 0;
+    let wlasne = on0 && ts('ur_grz') !== eve(do0);   // recznie ustawiona godzina nagrzewania
+    const salon = () => { try { return this._nauSalon()[0] || ''; } catch (e) { return ''; } };
+    const p = this._popup(node, 'Urlop', (b) => {
+      b.parentNode.classList.add('ur');
+      b.innerHTML = '<div class="ur"><div class="pn sta"></div>' +
+        '<label><span>W domu</span><span class="tm"><button class="dn">▼</button><input class="te" type="number" inputmode="decimal" min="10" max="21" step="0.5"><button class="up">▲</button> °C</span></label>' +
+        '<label><span>Wyjazd</span><input class="od" type="datetime-local"></label><label><span>Powrót</span><input class="do" type="datetime-local"></label>' +
+        '<label><span>Nagrzewaj od</span><input class="gr" type="datetime-local"></label><div class="pn sum"></div><div class="pn er"></div></div>' +
+        '<div class="ac"><button class="off"></button><button class="go"></button></div>';
+      const q = (c) => b.querySelector(c), te = q('.te'), od = q('.od'), dOut = q('.do'), gr = q('.gr');
+      te.value = T0 >= 10 ? T0 : 16;
+      od.value = loc(on0 ? ts('ur_od') : h1.getTime());
+      if (do0) { dOut.value = loc(do0); gr.value = loc(ts('ur_grz')); }
+      const temp = () => { const v = parseFloat(String(te.value).replace(',', '.')); return isNaN(v) ? NaN : Math.round(v * 2) / 2; };
+      const upd = () => {
+        const o = par(od), d = par(dOut), g = par(gr), t = temp(), s = salon(), ss = s ? H().states[s] : null;
+        const er = !(t >= 10 && t <= 21) ? 'Temperatura od 10 do 21 °C.' : !o ? 'Podaj datę i godzinę wyjazdu.' : !d ? 'Podaj datę i godzinę powrotu.' : d <= o ? 'Powrót musi być po wyjeździe.' : d <= Date.now() ? 'Powrót musi być w przyszłości.' : !g ? 'Podaj, od kiedy nagrzewać dom.' : g >= d ? 'Nagrzewanie musi ruszyć przed powrotem.' : '';
+        q('.er').textContent = er;
+        q('.go').disabled = !!er;
+        let h = '';
+        if (!er) {
+          const w = d - 108e5;
+          h = 'Normalne ogrzewanie od ' + fm(Math.max(o, Math.min(g, w))) + ', ciepła woda od ' + fm(Math.max(o, w)) + ', cyrkulacja i reszta o ' + fm(d) + '.';
+          if (g <= o) h += ' <span class="wn">Za krótki wyjazd na obniżanie: dom zostanie na normalnym ogrzewaniu.</span>';
+          else if (d - Math.min(g, w) < 864e5) h += ' <span class="wn">Podłogówka nagrzewa się wolno, możesz ustawić wcześniej.</span>';
+        }
+        h += ss && !isNaN(parseFloat(ss.state)) ? '<br>Pilnuje czujnik salonu: teraz <b>' + parseFloat(ss.state).toFixed(1).replace('.', ',') + ' °C</b>.' : '<br><span class="wn">Brak czujnika salonu (Nauka → Źródła nauki): krzywa będzie obniżona na stałe, bez pilnowania temperatury.</span>';
+        q('.sum').innerHTML = h;
+      };
+      const stp = (x) => { const v = temp(); te.value = Math.max(10, Math.min(21, (isNaN(v) ? 16 : v) + x)); upd(); };
+      q('.dn').addEventListener('click', (ev) => { ev.preventDefault(); stp(-0.5); }); q('.up').addEventListener('click', (ev) => { ev.preventDefault(); stp(0.5); });
+      [te, od].forEach((x) => x.addEventListener('input', upd));
+      dOut.addEventListener('input', () => { const d = par(dOut); if (d && !wlasne) gr.value = loc(eve(d)); upd(); });
+      gr.addEventListener('input', () => { wlasne = true; upd(); });
+      q('.go').addEventListener('click', async () => {
+        if (q('.go').disabled) return;
+        q('.go').disabled = true;
+        const dt = (k, t) => H().callService('input_datetime', 'set_datetime', { entity_id: E[k], timestamp: Math.round(t / 1000) });
+        try {
+          await H().callService('input_text', 'set_value', { entity_id: E.ur_czuj, value: salon() });
+          await H().callService('input_number', 'set_value', { entity_id: E.ur_temp, value: temp() });
+          await dt('ur_od', par(od)); await dt('ur_do', par(dOut)); await dt('ur_grz', par(gr));
+          await H().callService('input_boolean', 'turn_on', { entity_id: E.ur_wl });
+        } catch (e) { q('.er').textContent = 'HA nie przyjęło zapisu: ' + ((e && e.message) || e); q('.go').disabled = false; return; }
+        const teraz = par(od) <= Date.now();
+        this._close();
+        this._waitFor(E.ur_faza, (s2) => s2[E.ur_faza] && (teraz ? ['urlop', 'dogrzewanie', 'woda'].indexOf(s2[E.ur_faza].state) >= 0 : s2[E.ur_faza].state !== 'brak'), node, true);
+      });
+      q('.off').addEventListener('click', () => {
+        if (sv('ur_wl') !== 'on' && !trwa()) { this._close(); return; }
+        H().callService('input_boolean', 'turn_off', { entity_id: E.ur_wl });
+        this._close();
+        this._waitFor(E.ur_faza, (s2) => s2[E.ur_faza] && s2[E.ur_faza].state === 'brak', node, true);
+      });
+      upd();
+    });
+    p._upd = () => {
+      const f = sv('ur_faza'), on = sv('ur_wl') === 'on', q = (c) => p.querySelector(c), pr = sv('prio'), aw = sv('aw_stan');
+      let t = f === 'plan' ? 'Zaplanowany, czeka na wyjazd.' : f === 'urlop' ? 'Trwa: woda i cyrkulacja wyłączone, ogrzewanie obniżone.' : f === 'dogrzewanie' ? 'Trwa: dom wraca do normalnej temperatury.' : f === 'woda' ? 'Trwa: grzeje się dom i woda na powrót.' : on ? 'Włączam…' : 'Woda i cyrkulacja wyłączone, podłogówka obniżona.';
+      if (trwa() && !on) t = 'Kończę urlop, przywracam ustawienia…';
+      q('.sta').textContent = t;
+      if ((f === 'urlop' || f === 'dogrzewanie') && pr === 'CWU') q('.sta').innerHTML = '<span class="wn">Uwaga: pompa grzeje wodę mimo urlopu, chyba nie słucha wyłączenia CWU.</span>';
+      if (['awaria', 'czekam', 'wylaczona', 'wylacz'].indexOf(aw) >= 0) q('.sta').innerHTML = '<span class="wn">Pompa zablokowana (awaria prądu albo wyłączona przyciskiem). Urlop ruszy po odblokowaniu.</span>';
+      else if (/^Czekam na pompe/.test(sv('ur_info') || '') && on) q('.sta').innerHTML = '<span class="wn">Czekam na połączenie z pompą (ESP).</span>';
+      q('.off').textContent = trwa() ? 'Zakończ urlop teraz' : on ? 'Anuluj urlop' : 'Zamknij';
+      q('.go').textContent = on ? 'Zapisz zmiany' : 'Włącz urlop';
+      q('.od').disabled = trwa();
     };
     p._upd();
   }
@@ -3656,6 +3744,7 @@ class HaKartaPompaCiepla extends HTMLElement {
       this._waitFor(id, (st) => st[id] && st[id].state === v, node, true);
       return;
     }
+    if (t.a === 'urlop') { this._urlop(node); return; }
     if (t.a === 'lux') {
       // v1.59: Luksus jednorazowy (podgrzanie jednorazowe pompy) - wl./wyl.; fioletowy do czasu, az pompa zmieni stan podgrzania
       this._close();
